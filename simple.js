@@ -1224,7 +1224,8 @@
         const [code] = await cloudCall('POST', '/api/pin', { pin });
         if (code === 200) setCloud({ pinSig: sig });
       }
-      const [code] = await cloudCall('PUT', '/api/backup', { data: cloudData() });
+      const [code, bres] = await cloudCall('PUT', '/api/backup', { data: cloudData() });
+      if (code === 403) throw new Error(bres.error || 'Akun diblokir admin.');
       if (code === 401) { setCloud({ token: '' }); throw new Error('Sesi habis, akan daftar ulang otomatis.'); }
       if (code !== 200) throw new Error(`Cadangan ditolak server (kode ${code}).`);
       setCloud({ lastBackup: Date.now(), lastError: '' });
@@ -1410,10 +1411,10 @@
     baseDash303.apply(this, arguments);
     if (!isSimple() || !settingsData.account || !isOwner()) return;
     const left = trialLeft(), hello = content.querySelector('.sb-hello'), h = content.querySelector('.sb-h');
-    if (left > 7 && hello) hello.insertAdjacentHTML('afterend', `<p class="sb-trial">${nekoIcon('gift')}Masa coba gratis · sisa ${left} hari</p>`);
+    if (left > 7 && hello) hello.insertAdjacentHTML('afterend', `<button type="button" class="sb-trial" onclick="openLangganan()">${nekoIcon('gift')}Masa coba gratis · sisa ${left} hari ›</button>`);
     else if (h) h.insertAdjacentHTML('afterend', left > 0
-      ? `<div class="sb-note"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis tinggal ${left} hari<small>Mau lanjut setelahnya? Kabari admin, ada harga khusus Anggota Perintis.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`
-      : `<div class="sb-note red"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis sudah selesai<small>Semua fitur tetap jalan. Terima kasih sudah ikut mencoba! Kabari admin untuk lanjut.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`);
+      ? `<div class="sb-note"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis tinggal ${left} hari<small>Mau lanjut setelahnya? Kabari admin, ada harga khusus Anggota Perintis.</small></p><button type="button" class="sb-chip" onclick="openLangganan()">Lihat paket</button></div>`
+      : `<div class="sb-note red"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis sudah selesai<small>Semua fitur tetap jalan. Terima kasih sudah ikut mencoba! Kabari admin untuk lanjut.</small></p><button type="button" class="sb-chip" onclick="openLangganan()">Lihat paket</button></div>`);
   };
   const baseFeatures303 = CUSTOM['Atur Fitur'][0];
   CUSTOM['Atur Fitur'][0] = function () {
@@ -1435,6 +1436,8 @@
     try {
       const acc = settingsData.account;
       const [code, res] = await cloudCall('POST', '/api/signup', { phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), key: signupKey() || undefined }, '');
+      // Server minta kode aktivasi atau nomor diblokir: dicatat supaya Beranda menampilkannya, dan tidak dikirim ulang terus.
+      if (code === 403) { settingsData.signup = { for: acc.createdAt, needCode: !!res.needCode, blocked: !!res.blocked }; baseSave300(); return; }
       if (code !== 200) return;
       if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
       settingsData.signup = { for: acc.createdAt, at: Date.now() };
@@ -1466,4 +1469,118 @@
   showWorkspace = function () { baseShow304.apply(this, arguments); askNewConsent(); };
   // Aplikasi yang dibuka dengan sesi tersimpan langsung ke Beranda tanpa lewat showWorkspace di atas.
   setTimeout(() => { if (document.querySelector('#workspace.active')) askNewConsent(); }, 2500);
+  // ===================== 3.1.0: langganan & kode pemulihan terlindung PIN =====================
+  // Kode pemulihan sama kuatnya dengan PIN, jadi untuk melihatnya lagi harus memasukkan PIN pemilik dulu.
+  let pinFails = 0, pinLockUntil = 0;
+  function askOwnerPin(title, done) {
+    if (pinLockUntil > Date.now()) { notify(`Terlalu banyak salah. Coba lagi ${Math.ceil((pinLockUntil - Date.now()) / 60000)} menit lagi.`); return; }
+    openThemedModal(title, `<form class="themed-form" id="op-form"><label>Masukkan PIN pemilik<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" required></label>
+      <div class="modal-actions"><button type="button" class="soft-button" onclick="closeModal()">Batal</button><button class="gradient-button">Lanjut</button></div></form>`);
+    const f = document.getElementById('op-form');
+    setTimeout(() => f.pin.focus(), 50);
+    f.onsubmit = e => {
+      e.preventDefault();
+      if (f.pin.value !== String((settingsData.authPins || {}).Owner)) {
+        if (++pinFails >= 5) { pinFails = 0; pinLockUntil = Date.now() + 5 * 60000; closeModal(); notify('PIN salah 5 kali. Coba lagi 5 menit lagi.'); return; }
+        notify(`PIN salah. Sisa ${5 - pinFails} kali coba.`); f.pin.value = ''; return;
+      }
+      pinFails = 0; closeModal(); done();
+    };
+  }
+  const showRecoverySafe = () => { if (!settingsData.account) { notify('Belum ada akun di HP ini.'); return; } askOwnerPin('Kode pemulihan PIN', showRecovery); };
+  window.showRecoverySafe = showRecoverySafe;
+  document.getElementById('switch-account')?.insertAdjacentHTML('beforebegin', `<button class="recovery-open" id="recovery-open" type="button">${nekoIcon('lock')}Kode pemulihan PIN</button>`);
+  document.getElementById('recovery-open')?.addEventListener('click', () => { if (typeof closeProfile === 'function') closeProfile(); showRecoverySafe(); });
+
+  // Paket langganan. shortcut: harga masih perkiraan roadmap dan pembayaran lewat admin (WA); ganti setelah harga diputuskan dari riset.
+  const PLANS = [
+    ['Gratis', 'Rp 0', 'selamanya', 'Kasir, catat jualan & stok, untung hari ini, sampai ±50 barang'],
+    ['Warung', '± Rp 19 rb', 'per bulan', 'Kasbon + tagih WA, ringkasan harian, cadangan online, barang tanpa batas'],
+    ['Usaha', '± Rp 39 rb', 'per bulan', 'Semua paket Warung + Mode Lengkap: karyawan, cabang, laporan Excel/KUR'],
+    ['Perintis', 'Rp 99 rb', 'per tahun', 'Khusus peserta awal: semua fitur Warung, harga tidak naik. Ajak teman = gratis 1 bulan'],
+  ];
+  window.openLangganan = () => {
+    const left = settingsData.account ? trialLeft() : null;
+    openThemedModal('Paket NEKO POS', `<div class="themed-form">
+      ${left !== null ? `<div class="sb-note${left > 0 ? '' : ' red'}"><span class="sb-ic">${nekoIcon('gift')}</span><p>${left > 0 ? `Masa coba gratis: sisa ${left} hari` : 'Masa coba gratis sudah selesai'}<small>Selama masa coba semua fitur terbuka.</small></p></div>` : ''}
+      <div class="sb-plans">${PLANS.map(([name, price, per, desc]) => `<div class="sb-plan${name === 'Perintis' ? ' best' : ''}">${name === 'Perintis' ? '<span class="sb-plan-tag">PALING HEMAT</span>' : ''}<b>${name}</b><div class="sb-plan-price">${price}<small> ${per}</small></div><p>${desc}</p>${name === 'Gratis' ? '' : `<button type="button" class="${name === 'Perintis' ? 'gradient-button' : 'soft-button'}" data-plan="${name}">Pilih ${name}</button>`}</div>`).join('')}</div>
+      <p class="sb-muted">Harga masih perkiraan selama masa riset. Pembayaran dan aktivasi dibantu langsung oleh admin lewat WhatsApp.</p></div>`);
+    document.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => wa(`Halo admin NEKO POS, saya mau berlangganan paket ${b.dataset.plan}.\nUsaha: ${settingsData.profile.brand || '-'}\nNo. HP: ${settingsData.account ? '0' + settingsData.account.phone.slice(2) : '-'}`, ADMIN_WA));
+  };
+  const baseFeatures310 = CUSTOM['Atur Fitur'][0];
+  CUSTOM['Atur Fitur'][0] = function () {
+    baseFeatures310.apply(this, arguments);
+    const first = content.querySelector('.sb-note');
+    if (first && /Masa coba/.test(first.textContent)) { first.classList.add('tap'); first.insertAdjacentHTML('beforeend', '<button type="button" class="sb-chip">Paket</button>'); first.onclick = openLangganan; }
+    const code = document.getElementById('ft-code');
+    if (code) code.onclick = showRecoverySafe;
+  };
+  // ===================== 3.1.0: kode aktivasi pendaftaran =====================
+  // Admin bisa mewajibkan kode aktivasi (panel admin). Kode diperiksa server sebelum akun dibuat di HP.
+  const activationCached = () => localStorage.getItem('neko-activation') === '1';
+  async function refreshActivation() {
+    try { const [code, res] = await cloudCall('GET', '/api/config', null, ''); if (code === 200) localStorage.setItem('neko-activation', res.activation ? '1' : '0'); } catch (e) { /* offline: pakai status terakhir */ }
+    const need = activationCached();
+    ['reg-code', 'reg-code-label'].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = !need; });
+  }
+  const baseGo311 = go;
+  go = function (id) { baseGo311.apply(this, arguments); if (id === 'register') refreshActivation(); };
+  setTimeout(refreshActivation, 1500);
+
+  // Isian lain dicek dulu (seperti submitRegistration) supaya kode tidak terpakai sia-sia.
+  const regFormValid = () => {
+    const pin = document.getElementById('reg-pin').value, type = regType === 'Lainnya' ? document.getElementById('reg-type-other').value.trim() : regType;
+    return document.getElementById('reg-brand').value.trim() && type && normalizePhone(document.getElementById('reg-phone').value)
+      && /^\d{6}$/.test(pin) && !/^(\d)\1{5}$/.test(pin) && pin !== '123456' && document.getElementById('reg-consent').checked;
+  };
+  let activating = false;
+  document.addEventListener('click', async e => {
+    if (!(e.target.closest && e.target.closest('#register-submit')) || !activationCached() || !regFormValid()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (activating) return;
+    const codeInput = document.getElementById('reg-code'), code = codeInput.value.trim();
+    if (!code) { notify('Masukkan kode aktivasi dari admin NEKO POS.'); codeInput.hidden = false; codeInput.focus(); return; }
+    if (settingsData.account && !confirm(`HP ini sudah punya akun "${settingsData.profile.brand}". Daftar baru akan menghapus semua catatan lama. Lanjutkan?`)) return;
+    activating = true;
+    const phone = normalizePhone(document.getElementById('reg-phone').value);
+    try {
+      notify('Memeriksa kode aktivasi…');
+      const [status, res] = await cloudCall('POST', '/api/signup', { phone, brand: document.getElementById('reg-brand').value.trim(), type: regType === 'Lainnya' ? document.getElementById('reg-type-other').value.trim() : regType, code, appVersion: appVersion() }, '');
+      if (status !== 200) { notify(res.error || 'Kode aktivasi tidak bisa diperiksa.'); return; }
+      if (res.key) setCloud({ signupPhone: phone, signupKey: res.key });
+      const confirmBefore = window.confirm;
+      window.confirm = () => true; // sudah ditanyakan di atas
+      try { submitRegistration(); } finally { window.confirm = confirmBefore; }
+      if (settingsData.account && settingsData.account.phone === phone) { settingsData.signup = { for: settingsData.account.createdAt, at: Date.now() }; codeInput.value = ''; saveNekoData(); }
+    } catch (err) {
+      notify('Aktivasi butuh internet dan server NEKO POS yang menyala. Coba lagi sebentar.');
+    } finally { activating = false; }
+  }, true);
+
+  // Pendaftaran yang terlanjur dibuat tanpa kode (misal saat offline) diminta kodenya di Beranda.
+  function activationForm() {
+    openThemedModal('Aktivasi akun', `<form class="themed-form" id="ac-form"><p>Pendaftaran NEKO POS sekarang memakai kode aktivasi dari admin.</p>
+      <label>Kode aktivasi<input name="code" autocapitalize="characters" placeholder="Contoh: AB2C-7XYZ" required></label>
+      <button class="gradient-button">Aktifkan</button><button type="button" class="soft-button" onclick="chatAdminTrial()">Minta kode ke admin</button></form>`);
+    document.getElementById('ac-form').onsubmit = async e => {
+      e.preventDefault();
+      const acc = settingsData.account;
+      try {
+        const [code, res] = await cloudCall('POST', '/api/signup', { phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), code: e.target.code.value }, '');
+        if (code !== 200) { notify(res.error || 'Kode tidak bisa diperiksa.'); return; }
+        if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
+        settingsData.signup = { for: acc.createdAt, at: Date.now() }; baseSave300(); closeModal(); notify('Akun sudah aktif. Terima kasih!');
+        if (activeModule === 'Dashboard') showWorkspace('Dashboard');
+      } catch (err) { notify('Butuh internet dan server NEKO POS yang menyala. Coba lagi sebentar.'); }
+    };
+  }
+  window.activationForm = activationForm;
+  const baseDash311 = renderDashboard;
+  renderDashboard = function () {
+    baseDash311.apply(this, arguments);
+    const s = settingsData.signup, h = content.querySelector('.sb-h');
+    if (!isSimple() || !h || !s) return;
+    if (s.blocked) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun diblokir admin<small>Catatan di HP tetap bisa dipakai, tapi layanan online dihentikan. Hubungi admin.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`);
+    else if (s.needCode) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun belum diaktivasi<small>Masukkan kode aktivasi dari admin NEKO POS.</small></p><button type="button" class="sb-chip" onclick="activationForm()">Aktivasi</button></div>`);
+  };
 })();
