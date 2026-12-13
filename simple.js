@@ -885,8 +885,8 @@
     });
   })();
   // ===================== 2.4.0: siap riset =====================
-  // shortcut: nomor WA admin belum ada (kosong = pengguna memilih kontak sendiri di WA); isi '62812xxxx' saat sudah ada.
-  const ADMIN_WA = '';
+  // Nomor WA admin utama (nomor kedua tercantum di Kebijakan Privasi). Kosong = pengguna memilih kontak sendiri di WA.
+  const ADMIN_WA = '6289507844123';
   const wa = (text, to = '') => window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`);
   const isOwner = () => !activeSession || !activeSession.role || activeSession.role === 'Owner';
   const appVersion = () => { const t = document.body.innerHTML; return `${(t.match(/Versi:<\/strong>\s*([\d.]+)/) || [])[1] || '?'} (build ${(t.match(/Build:<\/strong>\s*(\d+)/) || [])[1] || '?'})`; };
@@ -1300,7 +1300,7 @@
         ${c.lastError && (c.lastErrorAt || 0) > (c.lastBackup || 0) ? `<div class="sb-note red"><p>Belum tersambung<small>${esc(c.lastError)}</small></p></div>` : ''}` : ''}
       <button type="button" class="gradient-button" id="cl-yes">${on ? 'Cadangkan sekarang' : 'Ya, aktifkan'}</button>
       <button type="button" class="soft-button" id="cl-no">${on ? 'Matikan' : first ? 'Nanti saja' : 'Tutup'}</button>
-      ${on || myToken() ? '<button type="button" class="sb-undo" id="cl-del">Hapus data saya di server</button>' : ''}
+      ${on || myToken() || signupKey() ? '<button type="button" class="sb-undo" id="cl-del">Hapus data saya di server</button>' : ''}
       <p class="sb-muted"><button type="button" class="text-link" onclick="openPrivacy()">Baca Kebijakan Privasi</button></p></div>`);
     const consent = settingsData.consent = settingsData.consent || {};
     consent.cloudAsked = true;
@@ -1308,12 +1308,15 @@
     document.getElementById('cl-no').onclick = () => { if (on) { consent.cloud = false; notify('Cadangan online dimatikan. Data lama di server tetap ada sampai kamu hapus.'); } baseSave300(); closeModal(); };
     const del = document.getElementById('cl-del');
     if (del) del.onclick = async () => {
-      const pin = prompt('Masukkan PIN untuk menghapus semua datamu di server:');
+      // Dengan cadangan online: wajib PIN (server ikut menghapus data pendaftaran). Tanpa itu: cukup kunci pendaftaran di HP ini.
+      const token = myToken(), pin = token ? prompt('Masukkan PIN untuk menghapus semua datamu di server:') : (confirm('Hapus data pendaftaranmu (nama usaha, jenis, No. HP) di server NEKO POS?') ? 'ok' : '');
       if (!pin) return;
       try {
-        const [code, res] = await cloudCall('POST', '/api/delete', { pin });
+        const [code, res] = token ? await cloudCall('POST', '/api/delete', { pin }) : await cloudCall('POST', '/api/signup/delete', { phone: settingsData.account.phone, key: signupKey() }, '');
         if (code !== 200) { notify(res.error || 'Gagal menghapus.'); return; }
-        consent.cloud = false; setCloud({ token: '', lastBackup: 0, pinSig: '' }); baseSave300(); closeModal();
+        // Setelah dihapus, pendataan tidak dikirim ulang untuk akun ini.
+        settingsData.signup = { for: settingsData.account.createdAt, deleted: true };
+        consent.cloud = false; setCloud({ token: '', lastBackup: 0, pinSig: '', signupKey: '' }); baseSave300(); closeModal();
         notify('Data di server sudah dihapus. Catatan di HP ini tetap ada.');
       } catch (e) { notify('Tidak bisa menghubungi server. Coba lagi nanti.'); }
     };
@@ -1419,4 +1422,48 @@
     const left = trialLeft();
     content.insertAdjacentHTML('afterbegin', `<div class="sb-note${left > 0 ? '' : ' red'}"><span class="sb-ic">${nekoIcon('gift')}</span><p>${left > 0 ? `Masa coba gratis: hari ke-${trialDay()} dari ${TRIAL_DAYS}` : 'Masa coba gratis sudah selesai'}<small>${left > 0 ? `Sisa ${left} hari. Semua fitur terbuka selama masa coba.` : 'Semua fitur tetap jalan. Kabari admin untuk lanjut.'}</small></p></div>`);
   };
+  // ===================== 3.0.4: pendataan pengguna (wajib, data minimal) =====================
+  // Saat daftar, nama & jenis usaha, No. HP, lama daftar, dan versi dikirim ke admin. Tanpa PIN, tanpa catatan jualan.
+  const signupKey = () => { const c = cloudState(); return settingsData.account && c.signupPhone === settingsData.account.phone ? c.signupKey : ''; };
+  // Akun lama setuju dengan kebijakan versi sebelumnya; Cadangan online sudah mencakup data ini.
+  const signupConsent = () => (settingsData.consent?.privacy || 0) >= 3 || !!settingsData.consent?.cloud;
+  const signupDue = () => !!settingsData.account && signupConsent() && settingsData.signup?.for !== settingsData.account.createdAt;
+  let signingUp = false;
+  async function reportSignup() {
+    if (!signupDue() || signingUp || !navigator.onLine) return;
+    signingUp = true;
+    try {
+      const acc = settingsData.account;
+      const [code, res] = await cloudCall('POST', '/api/signup', { phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), key: signupKey() || undefined }, '');
+      if (code !== 200) return;
+      if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
+      settingsData.signup = { for: acc.createdAt, at: Date.now() };
+      baseSave300();
+    } catch (e) { /* offline atau server mati: dicoba lagi saat aplikasi dibuka / internet kembali */ } finally { signingUp = false; }
+  }
+  const baseSave304 = saveNekoData;
+  saveNekoData = function () { baseSave304.apply(this, arguments); if (signupDue()) setTimeout(reportSignup, 1500); };
+  window.addEventListener('online', reportSignup);
+  setTimeout(reportSignup, 5000);
+
+  // Persetujuan baru sekali untuk akun lama (didaftarkan sebelum pendataan wajib ada).
+  let consentAsked = false;
+  function askNewConsent() {
+    if (!settingsData.account || signupConsent() || consentAsked || !isOwner() || !settingsData.recovery?.saved || document.getElementById('modal').classList.contains('open')) return;
+    consentAsked = true;
+    setTimeout(() => {
+      openThemedModal('Kebijakan Privasi diperbarui', `<div class="themed-form">
+        <p>Supaya admin NEKO POS tahu siapa saja yang memakai aplikasi dan bisa membantu (misalnya soal masa coba atau kalau ada masalah), aplikasi mengirim <b>nama usaha, jenis usaha, No. HP, dan versi aplikasi</b> ke admin.</p>
+        <p class="sb-muted">PIN dan catatan jualan <b>tidak</b> ikut. Data ini bisa kamu hapus kapan saja di Atur Fitur → Cadangan online → Hapus data saya di server.</p>
+        <button type="button" class="gradient-button" id="nc-yes">Setuju</button>
+        <button type="button" class="soft-button" id="nc-later">Nanti</button>
+        <p class="sb-muted"><button type="button" class="text-link" onclick="openPrivacy()">Baca Kebijakan Privasi</button></p></div>`);
+      document.getElementById('nc-yes').onclick = () => { settingsData.consent = { ...(settingsData.consent || {}), privacy: 3, privacyAt: new Date().toISOString() }; saveNekoData(); closeModal(); notify('Terima kasih.'); };
+      document.getElementById('nc-later').onclick = closeModal;
+    }, 900);
+  }
+  const baseShow304 = showWorkspace;
+  showWorkspace = function () { baseShow304.apply(this, arguments); askNewConsent(); };
+  // Aplikasi yang dibuka dengan sesi tersimpan langsung ke Beranda tanpa lewat showWorkspace di atas.
+  setTimeout(() => { if (document.querySelector('#workspace.active')) askNewConsent(); }, 2500);
 })();

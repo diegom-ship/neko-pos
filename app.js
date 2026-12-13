@@ -133,7 +133,7 @@ function submitRegistration() {
   settingsData.employees = [];
   settingsData.account = { phone, createdAt: new Date().toISOString() };
   settingsData.ui = { mode: 'simple' };
-  settingsData.consent = { privacy: 2, at: new Date().toISOString(), cloud: $id('reg-cloud').checked, cloudAsked: true };
+  settingsData.consent = { privacy: 3, at: new Date().toISOString(), cloud: $id('reg-cloud').checked, cloudAsked: true };
   $id('reg-cloud').checked = false;
   settingsData.dapur = []; delete settingsData.recovery;
   $id('reg-consent').checked = false;
