@@ -1174,18 +1174,26 @@
   const setCloud = patch => localStorage.setItem(CLOUD_KEY, JSON.stringify({ ...cloudState(), ...patch }));
   const cloudOn = () => !!(settingsData.account && settingsData.consent && settingsData.consent.cloud);
   const myToken = () => { const c = cloudState(); return settingsData.account && c.phone === settingsData.account.phone ? c.token : ''; };
+  // AbortSignal.timeout tidak ada di WebView Android lama, jadi batas waktu dibuat sendiri.
+  const timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
   async function cloudCall(method, url, body, token = myToken()) {
     if (!cloudBase) await loadCloudBase();
-    if (!cloudBase) throw new Error('offline');
-    const res = await fetch(cloudBase + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
+    if (!cloudBase) throw new Error('Alamat server belum didapat. Cek internet, atau server laptop belum dinyalakan.');
+    let res;
+    try { res = await fetch(cloudBase + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: timeout(15000) }); }
+    catch (e) {
+      // Alamat lama (tunnel sudah diganti)? Ambil alamat terbaru sekali lagi untuk percobaan berikutnya.
+      cloudBase = ''; loadCloudBase();
+      throw new Error('Server tidak bisa dihubungi. Mungkin laptop server mati atau internet putus.');
+    }
     const data = await res.json().catch(() => ({}));
     return [res.status, data];
   }
   async function loadCloudBase() {
     try {
-      const cfg = await (await fetch(CLOUD_CFG + '?t=' + Date.now(), { signal: AbortSignal.timeout(8000) })).json();
+      const cfg = await (await fetch(CLOUD_CFG + '?t=' + Date.now(), { signal: timeout(8000) })).json();
       if (cfg && /^https:\/\//.test(cfg.base || '')) { cloudBase = cfg.base.replace(/\/$/, ''); localStorage.setItem('neko-cloud-base', cloudBase); }
-    } catch (e) { /* offline: pakai alamat terakhir */ }
+    } catch (e) { cloudBase = cloudBase || localStorage.getItem('neko-cloud-base') || ''; /* offline: pakai alamat terakhir */ }
   }
   const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
   // Cadangan online tanpa PIN, PIN pegawai, dan kode pemulihan.
@@ -1208,7 +1216,7 @@
       if (!myToken()) {
         const [code, res] = await cloudCall('POST', '/api/register', { phone: acc.phone, pin, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion() }, '');
         if (code === 409) { settingsData.consent.cloud = false; saveNekoData(); notify('Nomor ini sudah punya cadangan online dengan PIN lain. Keluar lalu masuk dengan PIN itu.'); return; }
-        if (code !== 200) return;
+        if (code !== 200) throw new Error(res.error || `Server menolak pendaftaran (kode ${code}).`);
         setCloud({ phone: acc.phone, token: res.token, pinSig: await sha(pin) });
       }
       const sig = await sha(pin);
@@ -1217,13 +1225,17 @@
         if (code === 200) setCloud({ pinSig: sig });
       }
       const [code] = await cloudCall('PUT', '/api/backup', { data: cloudData() });
-      if (code === 401) { setCloud({ token: '' }); return; }
-      if (code === 200) setCloud({ lastBackup: Date.now() });
+      if (code === 401) { setCloud({ token: '' }); throw new Error('Sesi habis, akan daftar ulang otomatis.'); }
+      if (code !== 200) throw new Error(`Cadangan ditolak server (kode ${code}).`);
+      setCloud({ lastBackup: Date.now(), lastError: '' });
       const d = today(), usage = { day: d, sales: sales.filter(s => s.status !== 'Void' && saleDay(s) === d).length, products: products.length, mode: isSimple() ? 'simple' : 'full',
         features: Object.keys(ui().features || {}).filter(feat), version: appVersion(), device: (navigator.userAgent.match(/\(([^)]*Android[^)]*)\)/) || [])[1] || navigator.platform };
       const usig = JSON.stringify(usage);
       if (cloudState().usageSig !== usig) { const [c2] = await cloudCall('POST', '/api/usage', usage); if (c2 === 200) setCloud({ usageSig: usig }); }
-    } catch (e) { /* offline atau server laptop mati: dicoba lagi nanti, jualan tetap jalan */ } finally { syncing = false; }
+    } catch (e) {
+      // Jualan tetap jalan; alasannya disimpan supaya kelihatan di Atur Fitur → Cadangan online.
+      setCloud({ lastError: String((e && e.message) || e).slice(0, 160), lastErrorAt: Date.now() });
+    } finally { syncing = false; }
   }
   const scheduleSync = () => { if (!cloudOn()) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 20000); };
   const baseSave300 = saveNekoData;
@@ -1284,14 +1296,15 @@
     openThemedModal('Cadangan online', `<div class="themed-form">
       <p>Catatanmu dicadangkan otomatis ke server NEKO POS. Kalau HP hilang atau rusak, cukup masuk di HP baru dengan No. HP dan PIN.</p>
       <p class="sb-muted">Yang dikirim: nama &amp; jenis usaha, No. HP, PIN (diacak), salinan catatan (tanpa PIN), dan ringkasan pemakaian harian untuk riset. Tidak dijual atau dibagikan. Bisa dimatikan dan dihapus kapan saja.</p>
-      ${on ? `<p><b>Status:</b> aktif${c.lastBackup ? ` · terakhir ${new Date(c.lastBackup).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}` : ' · menunggu internet'}</p>` : ''}
+      ${on ? `<p><b>Status:</b> aktif${c.lastBackup ? ` · terakhir tersimpan ${new Date(c.lastBackup).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}` : ' · belum pernah tersimpan'}</p>
+        ${c.lastError && (c.lastErrorAt || 0) > (c.lastBackup || 0) ? `<div class="sb-note red"><p>Belum tersambung<small>${esc(c.lastError)}</small></p></div>` : ''}` : ''}
       <button type="button" class="gradient-button" id="cl-yes">${on ? 'Cadangkan sekarang' : 'Ya, aktifkan'}</button>
       <button type="button" class="soft-button" id="cl-no">${on ? 'Matikan' : first ? 'Nanti saja' : 'Tutup'}</button>
       ${on || myToken() ? '<button type="button" class="sb-undo" id="cl-del">Hapus data saya di server</button>' : ''}
       <p class="sb-muted"><button type="button" class="text-link" onclick="openPrivacy()">Baca Kebijakan Privasi</button></p></div>`);
     const consent = settingsData.consent = settingsData.consent || {};
     consent.cloudAsked = true;
-    document.getElementById('cl-yes').onclick = () => { consent.cloud = true; consent.cloudAt = new Date().toISOString(); baseSave300(); closeModal(); notify('Cadangan online aktif.'); syncNow().then(() => { if (cloudState().lastBackup) notify('Cadangan online tersimpan.'); }); };
+    document.getElementById('cl-yes').onclick = () => { consent.cloud = true; consent.cloudAt = new Date().toISOString(); baseSave300(); closeModal(); notify('Cadangan online aktif.'); syncNow().then(() => { const s = cloudState(); notify(s.lastError && (s.lastErrorAt || 0) > (s.lastBackup || 0) ? 'Belum tersambung: ' + s.lastError : 'Cadangan online tersimpan.'); }); };
     document.getElementById('cl-no').onclick = () => { if (on) { consent.cloud = false; notify('Cadangan online dimatikan. Data lama di server tetap ada sampai kamu hapus.'); } baseSave300(); closeModal(); };
     const del = document.getElementById('cl-del');
     if (del) del.onclick = async () => {
