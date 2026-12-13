@@ -839,3 +839,4 @@ body.dark .nk-split{background:#2a2550;color:#d9d2ff}
 body.dark .nk-pair{background:#2a2550}
 .themed-form .sb-seg button{text-align:center;justify-content:center}
 .nk-plan .gradient-button,.nk-plan .sb-undo{display:flex;justify-content:center;align-items:center;text-align:center;padding:12px;font-size:14px;min-height:0}
+.recovery-open[hidden],.plan-open[hidden]{display:none!important}

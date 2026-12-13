@@ -1552,9 +1552,15 @@
   };
   let activating = false;
   document.addEventListener('click', async e => {
-    if (!(e.target.closest && e.target.closest('#register-submit')) || !activationCached() || !regFormValid()) return;
+    if (!(e.target.closest && e.target.closest('#register-submit')) || !regFormValid()) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (activating) return;
+    // Status "wajib kode" diperiksa ulang ke server saat tombol ditekan: status tersimpan bisa basi (admin baru menyalakannya).
+    if (!activationCached()) {
+      activating = true;
+      try { await refreshActivation(); } finally { activating = false; }
+      if (!activationCached()) { submitRegistration(); return; }
+    }
     const codeInput = document.getElementById('reg-code'), code = codeInput.value.trim();
     if (!code) { notify('Masukkan kode aktivasi dari admin NEKO POS.'); codeInput.hidden = false; codeInput.focus(); return; }
     if (settingsData.account && !confirm(`HP ini sudah punya akun "${settingsData.profile.brand}". Daftar baru akan menghapus semua catatan lama. Lanjutkan?`)) return;
@@ -2172,7 +2178,6 @@
       ['store', 'Nama usaha', p.brand || p.company || 'Belum diatur'],
       ['card', 'Nomor HP', phone],
       ['building', 'Jenis usaha', p.businessType || 'Belum diatur'],
-      ...((settingsData.branches || []).length > 1 ? [['layers', 'Cabang', settingsData.branches[0]]] : []),
       ['gift', 'Paket', plan ? plan.label : (acc ? 'Masa coba' : 'Coba dulu')],
     ];
     const quota = plan && plan.quota ? `<div class="profile-info-row"><i>${nekoIcon('chart')}</i><span><b>Transaksi bulan ini:</b><small>${plan.used.toLocaleString('id-ID')} / ${plan.quota.toLocaleString('id-ID')}</small></span></div><div class="profile-quota"><i style="width:${Math.min(100, plan.used / plan.quota * 100)}%"></i></div>` : '';
@@ -2289,6 +2294,8 @@
 
   function planNow() {
     if (!settingsData.account) return { plan: 'Pro', tier: 'Pro', label: 'Coba dulu', demo: true };
+    // Daftar tanpa kode saat kode wajib (misal offline): mode lihat saja sampai kode dimasukkan di Beranda.
+    if (settingsData.signup?.needCode && !settingsData.paired) return { plan: 'Belum aktif', tier: 'Basic', expired: true, left: 0, needCode: true, label: 'Belum diaktivasi' };
     let p = settingsData.plan;
     const t = serverNow();
     if (p && p.trying && Date.parse(p.until) <= t) p = { ...p.base, tried: p.tried };
@@ -2359,6 +2366,11 @@
   const blockWrite = () => {
     if (!readOnly()) return false;
     const p = planNow();
+    if (p.needCode) {
+      openThemedModal('Akun belum diaktivasi', `<div class="themed-form"><p>Masukkan kode aktivasi dari admin NEKO POS dulu supaya bisa jualan dan mengubah data.</p><button type="button" class="gradient-button" id="ro-code">Masukkan kode aktivasi</button></div>`);
+      document.getElementById('ro-code').onclick = () => { closeModal(); activationForm(); };
+      return true;
+    }
     openThemedModal('Paket sudah habis', `<div class="themed-form"><p>Paket <b>${esc(p.plan)}</b> sudah habis, jadi aplikasi masuk <b>mode lihat saja</b>. Catatan, laporan, unduh CSV, dan cadangan data tetap bisa dibuka.</p>
       ${isOwner() ? '<button type="button" class="gradient-button" id="ro-plan">Pilih paket langganan</button>' : '<p class="sb-muted">Minta pemilik toko untuk memperpanjang paket.</p>'}</div>`);
     const b = document.getElementById('ro-plan'); if (b) b.onclick = () => { closeModal(); openLangganan(); };
@@ -2399,6 +2411,7 @@
   function planBanner() {
     if (!settingsData.account) return '';
     const p = planNow(), owner = isOwner();
+    if (p.needCode) return ''; // catatan "Akun belum diaktivasi" sudah tampil
     const btn = owner ? '<button type="button" class="sb-chip" onclick="openLangganan()">Paket</button>' : '';
     if (p.expired) return `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Paket ${esc(p.plan)} sudah habis · mode lihat saja<small>${owner ? 'Catatan dan laporan tetap bisa dibuka. Pilih paket untuk jualan lagi.' : 'Minta pemilik toko memperpanjang paket.'}</small></p>${btn}</div>`;
     if (p.left != null && p.left <= 5) return `<div class="sb-note"><span class="sb-ic">${nekoIcon('gift')}</span><p>${esc(p.trying ? `Coba ${p.plan}` : 'Paket ' + p.plan)} tinggal ${p.left} hari<small>${owner ? 'Perpanjang supaya jualan tidak terhenti.' : 'Kabari pemilik toko.'}</small></p>${btn}</div>`;
@@ -2828,6 +2841,7 @@
     baseFeatures330d.apply(this, arguments);
     const tiles = content.querySelector('.sb-tiles');
     if (tiles && isOwner()) tiles.insertAdjacentHTML('beforeend', `<button type="button" onclick="showWorkspace('Pegawai & Hak Akses')">${nekoIcon('users')}<span>Pegawai &amp; hak akses</span></button>`);
+
   };
   // ===================== 3.3.0 tahap 5: HP kasir tambahan (multi-HP) =====================
   // Pemilik membuat kode sambung (10 menit). HP kasir memakai kode itu, lalu mengirim jualannya lewat server;
