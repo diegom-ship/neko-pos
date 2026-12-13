@@ -44,6 +44,7 @@ const NEKO_ICON_PATHS = {
   home: 'M3 11 12 3l9 8M5 9.5V21h14V9.5M10 21v-6h4v6',
   book: 'M4 4h11a3 3 0 0 1 3 3v14H7a3 3 0 0 1-3-3zM18 17H7a3 3 0 0 0-3 3M8 8h6M8 12h5',
   plus: 'M12 5v14M5 12h14',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
   alert: 'M12 3 2 21h20zM12 10v5M12 18h.01',
   trend: 'M3 17l6-6 4 4 8-8M15 7h6v6',
   back: 'M15 5l-7 7 7 7',

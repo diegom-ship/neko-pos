@@ -8,8 +8,10 @@
     settingsData.ui.features = { stockAlert: true, ...(settingsData.ui.features || {}) };
     return settingsData.ui;
   };
-  const isSimple = () => ui().mode !== 'full';
-  const feat = key => !!ui().features[key];
+  // 3.3.0: Mode Lengkap dihapus. Satu tampilan; fitur tambahan dinyalakan lewat checklist Atur Fitur.
+  const isSimple = () => true;
+  // Fitur yang tidak termasuk paket aktif dianggap mati (featureLock ada di blok paket 3.3.0).
+  const feat = key => !!ui().features[key] && !featureLock(key);
   const openOps = tab => { operationTab = tab; showWorkspace('Operasional'); };
 
   // [kunci, nama, keterangan, ikon, buka]
@@ -33,6 +35,14 @@
     ['opsi', 'Pilihan minuman & nama di cup', 'Ukuran, gula, es, tambahan, nomor antrean', 'cup', null],
     ['hpp', 'Modal per menu (resep)', 'Modal & untung per cup, bahan berkurang otomatis', 'percent', () => showWorkspace('Modal per Menu')],
     ['ojol', 'Harga ojol', 'GoFood / Grab / Shopee otomatis lebih mahal', 'globe', () => ojolForm()],
+    ['jasa', 'Jual jasa', 'Pulsa, pasang aksesori, servis kecil: tanpa stok, harga bisa diubah saat jual', 'scissors', () => showWorkspace('Produk')],
+    ['retur', 'Retur & batal jualan', 'Barang kembali ke stok, tercatat sebagai koreksi', 'note', () => openOps('Retur & Void')],
+    ['supplier', 'Supplier & hutang', 'Daftar supplier dan utang belanja', 'book', () => openOps('Hutang & Piutang')],
+    ['servis', 'Servis & tanda terima', 'Nota servis, status, DP, garansi, kabari lewat WA', 'settings', () => showWorkspace('Servis')],
+    ['varian', 'Varian & paket barang', 'Ukuran/warna/rasa, dan bundel beberapa barang', 'layers', () => showWorkspace('Varian & Paket')],
+    ['shift', 'Shift kasir', 'Buka/tutup shift per pegawai, hitung selisih kas', 'clock', () => openOps('Shift Kasir')],
+    ['target', 'Target penjualan', 'Target bulanan dan pencapaiannya', 'trend', () => openOps('Target Penjualan')],
+    ['cabang', 'Cabang / outlet', 'Kelola beberapa cabang toko', 'building', () => { showWorkspace('Pengaturan'); settingsDetail('Cabang Toko'); }],
   ];
 
   const kind = () => businessKind();
@@ -165,12 +175,13 @@
   // ----- Atur Fitur -----
   function renderFeatures() {
     const u = ui();
-    content.innerHTML = `<div class="sb-seg" role="radiogroup" aria-label="Mode tampilan"><button type="button" data-mode="simple" class="${isSimple() ? 'on' : ''}">Simpel</button><button type="button" data-mode="full" class="${isSimple() ? '' : 'on'}">Lengkap</button></div>
-      <p class="sb-muted">${isSimple() ? 'Simpel: 4 tombol di bawah, cukup untuk warung.' : 'Lengkap: semua menu NEKO POS lewat tombol ☰.'}</p>
-      <div class="sb-seg" role="radiogroup" aria-label="Ukuran huruf"><button type="button" data-font="normal" class="${u.fontBig ? '' : 'on'}">Huruf normal</button><button type="button" data-font="big" class="${u.fontBig ? 'on' : ''}">Huruf besar</button></div>
+    content.innerHTML = `<div class="sb-seg" role="radiogroup" aria-label="Ukuran huruf"><button type="button" data-font="normal" class="${u.fontBig ? '' : 'on'}">Huruf normal</button><button type="button" data-font="big" class="${u.fontBig ? 'on' : ''}">Huruf besar</button></div>
       <div class="sb-seg" role="radiogroup" aria-label="Warna layar"><button type="button" data-dark="0" class="${u.dark ? '' : 'on'}">Layar terang</button><button type="button" data-dark="1" class="${u.dark ? 'on' : ''}">Layar gelap</button></div>
-      <div class="sb-sec">FITUR</div>
-      ${[...FEATURES].sort((a, b) => preset().includes(b[0]) - preset().includes(a[0])).map(([key, name, desc, icon, open]) => `<div class="sb-feat"><span class="sb-ic">${nekoIcon(icon)}</span><p>${name}<small>${desc}</small></p>${open && feat(key) ? `<button type="button" class="sb-chip" data-open="${key}">Buka</button>` : ''}<button type="button" class="sb-sw ${feat(key) ? 'on' : ''}" role="switch" aria-checked="${feat(key)}" aria-label="${name}" data-feature="${key}"></button></div>`).join('')}
+      <p class="sb-muted">Nyalakan fitur yang dibutuhkan usahamu. Menu menyesuaikan otomatis.</p>
+      <div class="sb-sec">FITUR TOKO</div>
+      ${featureRows(false)}
+      <div class="sb-sec">FITUR USAHA · PAKET PRO</div>
+      ${featureRows(true)}
       <div class="sb-sec">LAINNYA</div>
       <div class="sb-tiles">
         <button type="button" onclick="showWorkspace('Pengaturan')">${nekoIcon('settings')}<span>Profil &amp; pengaturan toko</span></button>
@@ -184,6 +195,7 @@
     // Sakelar berubah di tempat: tidak menggambar ulang halaman, jadi posisi gulir tidak lompat ke atas.
     content.querySelectorAll('.sb-sw').forEach(b => b.onclick = () => {
       const key = b.dataset.feature, on = !feat(key), f = FEATURES.find(x => x[0] === key);
+      if (on && featureLock(key)) { planUpsell(featureLock(key), f[1]); return; }
       u.features[key] = on;
       saveNekoData();
       b.classList.toggle('on', on);
@@ -316,6 +328,7 @@
   const isOjol = () => feat('ojol') && /gofood|grab|shopee|ojol|gojek/i.test(posChannel || '');
   function reprice() {
     cart.forEach(line => {
+      if (line.fixed) return; // harga jasa yang diketik saat jual
       const big = bigBase(line);
       if (big) { line.price = Math.round(basePrice(big.p, line.qty * big.factor) * big.factor); return; }
       const e = ecerBase(line), p = e ? null : productOf(line);
@@ -857,8 +870,10 @@
     if (screen === 'register') { go('welcome'); return true; }
     if (screen !== 'workspace') return false;
     // Tombol kembali di halaman (‹ di kasir, ← Kembali di halaman detail).
-    const back = [...content.querySelectorAll('.pos-back, button')].find(b => b.offsetParent && (b.classList.contains('pos-back') || /^\s*[←‹]/.test(b.textContent)));
+    const back = [...content.querySelectorAll('.pos-back, .back-square, .nk-back, button')].find(b => b.offsetParent && (b.matches('.pos-back, .back-square, .nk-back') || /^\s*[←‹]/.test(b.textContent)));
     if (back) { back.click(); return true; }
+    // Tanpa tombol kembali di halaman: kembali ke halaman sebelumnya (mis. Atur Fitur), bukan langsung ke Beranda.
+    if (window.nekoHistoryBack && window.nekoHistoryBack()) return true;
     if (activeModule !== 'Dashboard') { showWorkspace('Dashboard'); return true; }
     return false;
   };
@@ -1427,19 +1442,11 @@
   const baseDash303 = renderDashboard;
   renderDashboard = function () {
     baseDash303.apply(this, arguments);
-    if (!isSimple() || !settingsData.account || !isOwner()) return;
-    const left = trialLeft(), hello = content.querySelector('.sb-hello'), h = content.querySelector('.sb-h');
-    if (left > 7 && hello) hello.insertAdjacentHTML('afterend', `<button type="button" class="sb-trial" onclick="openLangganan()">${nekoIcon('gift')}Masa coba gratis · sisa ${left} hari ›</button>`);
-    else if (h) h.insertAdjacentHTML('afterend', left > 0
-      ? `<div class="sb-note"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis tinggal ${left} hari<small>Mau lanjut setelahnya? Kabari admin, ada harga khusus Anggota Perintis.</small></p><button type="button" class="sb-chip" onclick="openLangganan()">Lihat paket</button></div>`
-      : `<div class="sb-note red"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis sudah selesai<small>Semua fitur tetap jalan. Terima kasih sudah ikut mencoba! Kabari admin untuk lanjut.</small></p><button type="button" class="sb-chip" onclick="openLangganan()">Lihat paket</button></div>`);
+    // 3.3.0: catatan masa coba digantikan catatan paket (planBanner), yang juga tampil untuk kasir.
   };
   const baseFeatures303 = CUSTOM['Atur Fitur'][0];
   CUSTOM['Atur Fitur'][0] = function () {
     baseFeatures303.apply(this, arguments);
-    if (!settingsData.account) return;
-    const left = trialLeft();
-    content.insertAdjacentHTML('afterbegin', `<div class="sb-note${left > 0 ? '' : ' red'}"><span class="sb-ic">${nekoIcon('gift')}</span><p>${left > 0 ? `Masa coba gratis: hari ke-${trialDay()} dari ${TRIAL_DAYS}` : 'Masa coba gratis sudah selesai'}<small>${left > 0 ? `Sisa ${left} hari. Semua fitur terbuka selama masa coba.` : 'Semua fitur tetap jalan. Kabari admin untuk lanjut.'}</small></p></div>`);
   };
   // ===================== 3.0.4: pendataan pengguna (wajib, data minimal) =====================
   // Saat daftar, nama & jenis usaha, No. HP, lama daftar, dan versi dikirim ke admin. Tanpa PIN, tanpa catatan jualan.
@@ -1453,7 +1460,7 @@
     signingUp = true;
     try {
       const acc = settingsData.account;
-      const [code, res] = await cloudCall('POST', '/api/signup', { phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), key: signupKey() || undefined }, '');
+      const [code, res] = await cloudCall('POST', '/api/signup', { device: window.nekoDeviceId(), phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), key: signupKey() || undefined }, '');
       // Server minta kode aktivasi atau nomor diblokir: dicatat supaya Beranda menampilkannya, dan tidak dikirim ulang terus.
       if (code === 403) { settingsData.signup = { for: acc.createdAt, needCode: !!res.needCode, blocked: !!res.blocked }; baseSave300(); return; }
       if (code !== 200) return;
@@ -1564,7 +1571,7 @@
     const phone = normalizePhone(document.getElementById('reg-phone').value);
     try {
       notify('Memeriksa kode aktivasi…');
-      const [status, res] = await cloudCall('POST', '/api/signup', { phone, brand: document.getElementById('reg-brand').value.trim(), type: regType === 'Lainnya' ? document.getElementById('reg-type-other').value.trim() : regType, code, appVersion: appVersion() }, '');
+      const [status, res] = await cloudCall('POST', '/api/signup', { device: window.nekoDeviceId(), phone, brand: document.getElementById('reg-brand').value.trim(), type: regType === 'Lainnya' ? document.getElementById('reg-type-other').value.trim() : regType, code, appVersion: appVersion() }, '');
       if (status !== 200) { notify(res.error || 'Kode aktivasi tidak bisa diperiksa.'); return; }
       if (res.key) setCloud({ signupPhone: phone, signupKey: res.key });
       const confirmBefore = window.confirm;
@@ -1585,7 +1592,7 @@
       e.preventDefault();
       const acc = settingsData.account;
       try {
-        const [code, res] = await cloudCall('POST', '/api/signup', { phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), code: e.target.code.value }, '');
+        const [code, res] = await cloudCall('POST', '/api/signup', { device: window.nekoDeviceId(), phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), code: e.target.code.value }, '');
         if (code !== 200) { notify(res.error || 'Kode tidak bisa diperiksa.'); return; }
         if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
         noteServerTime(res);
@@ -1872,7 +1879,7 @@
   });
   const PERIODS = ['Hari ini', 'Minggu ini', 'Bulan ini', 'Bulan lalu', 'Semua'];
   let rptPeriod = 'Bulan ini';
-  const periodRange = p => {
+  let periodRange = p => {
     const d = new Date(), t = localISO(d);
     if (p === 'Hari ini') return [t, t];
     if (p === 'Minggu ini') { const f = new Date(d); f.setDate(d.getDate() - 6); return [localISO(f), t]; }
@@ -2128,4 +2135,853 @@
     if ((d.sales || []).some(s => !s || !Array.isArray(s.items || []) || !isFinite(+s.total || 0))) return false;
     return true;
   };
+  // ===================== 3.3.0 tahap 1: tombol kembali, profil, tutorial, form simpan, barcode =====================
+  // ----- Tombol kembali: riwayat halaman, supaya "Buka" dari Atur Fitur kembali ke Atur Fitur -----
+  panelTitle = (title, back) => `<div class="stock-page-title"><button type="button" class="back-square" aria-label="Kembali" onclick="${back}">${nekoIcon('back')}</button><h2>${title}</h2></div>`;
+  const navModules = () => isSimple() ? groups().flatMap(g => g[2]) : ['Dashboard'];
+  const history330 = [];
+  let goingBack = false;
+  const baseShow330 = showWorkspace;
+  showWorkspace = function (name = 'Dashboard') {
+    const from = activeModule;
+    baseShow330.apply(this, arguments);
+    if (activeModule !== name) return; // ditolak (hak akses)
+    if (navModules().includes(name)) history330.length = 0;
+    else if (!goingBack && from && from !== name) history330.push(from);
+    goingBack = false;
+    addBackBar();
+  };
+  function addBackBar() {
+    if (navModules().includes(activeModule) || content.querySelector('.nk-backbar')) return;
+    const has = [...content.querySelectorAll('.pos-back, .back-square, .nk-back, button')].some(b => b.matches('.pos-back, .back-square, .nk-back') || /^\s*[←‹]/.test(b.textContent));
+    if (has) return;
+    content.insertAdjacentHTML('afterbegin', `<div class="nk-backbar"><button type="button" class="nk-back" aria-label="Kembali">${nekoIcon('back')}<span>Kembali</span></button></div>`);
+    content.querySelector('.nk-back').onclick = () => window.nekoHistoryBack();
+  }
+  window.nekoHistoryBack = () => {
+    if (navModules().includes(activeModule) && !history330.length) return false;
+    const to = history330.pop() || 'Dashboard';
+    goingBack = true;
+    showWorkspace(to);
+    return true;
+  };
+
+  // ----- Informasi aplikasi: ikon garis, tanpa "Pasang NEKO POS" -----
+  document.querySelectorAll('[data-ico]').forEach(e => { e.outerHTML = nekoIcon(e.dataset.ico); });
+
+  // ----- Profil: nomor HP, nama usaha, paket; kode pemulihan & langganan hanya untuk Owner -----
+  const baseProfile330 = openProfile;
+  openProfile = function () {
+    baseProfile330.apply(this, arguments);
+    const p = settingsData.profile, acc = settingsData.account, plan = window.nekoPlanInfo ? window.nekoPlanInfo() : null;
+    const phone = acc?.phone ? String(acc.phone).replace(/^62/, '0').replace(/(\d{4})(\d{4})(\d+)/, '$1-$2-$3') : 'Belum ada akun';
+    const rows = [
+      ['user', 'Pengguna', currentUserName()],
+      ['users', 'Peran', currentRole() || '–'],
+      ['store', 'Nama usaha', p.brand || p.company || 'Belum diatur'],
+      ['card', 'Nomor HP', phone],
+      ['building', 'Jenis usaha', p.businessType || 'Belum diatur'],
+      ...((settingsData.branches || []).length > 1 ? [['layers', 'Cabang', settingsData.branches[0]]] : []),
+      ['gift', 'Paket', plan ? plan.label : (acc ? 'Masa coba' : 'Coba dulu')],
+    ];
+    const quota = plan && plan.quota ? `<div class="profile-info-row"><i>${nekoIcon('chart')}</i><span><b>Transaksi bulan ini:</b><small>${plan.used.toLocaleString('id-ID')} / ${plan.quota.toLocaleString('id-ID')}</small></span></div><div class="profile-quota"><i style="width:${Math.min(100, plan.used / plan.quota * 100)}%"></i></div>` : '';
+    document.getElementById('profile-info').innerHTML = rows.map(([ic, label, value]) => `<div class="profile-info-row"><i>${nekoIcon(ic)}</i><span><b>${label}:</b><small>${esc(value)}</small></span></div>`).join('') + quota;
+    const owner = isOwner() && !!acc;
+    const rec = document.getElementById('recovery-open');
+    if (rec) rec.hidden = !owner;
+    let sub = document.getElementById('plan-open');
+    if (!sub && rec) { rec.insertAdjacentHTML('beforebegin', `<button class="recovery-open plan-open" id="plan-open" type="button">${nekoIcon('gift')}<span>Langganan / Paket</span></button>`); sub = document.getElementById('plan-open'); sub.onclick = () => { closeProfile(); openLangganan(); }; }
+    if (sub) { sub.hidden = !owner; sub.querySelector('span').textContent = plan ? `Paket: ${plan.label}` : 'Langganan / Paket'; }
+  };
+
+  // ----- Tutorial ditulis ulang -----
+  const TUTORIAL = [
+    ['Beranda', 'Ringkasan usaha hari ini: omzet, untung, jumlah transaksi, dan pengingat penting seperti stok menipis atau kasbon yang belum dibayar.'],
+    ['Jual', 'Ketuk barang untuk memasukkannya ke keranjang, atur jumlah, lalu pilih cara bayar. Struk bisa dicetak atau dikirim lewat WhatsApp.'],
+    ['Barang', 'Tambah barang beserta harga jual, modal, stok, dan satuan. Barang banyak bisa diimpor sekaligus dari file Excel/CSV.'],
+    ['Stok & belanja', 'Catat belanja ke grosir supaya stok bertambah otomatis, dan lakukan hitung stok untuk mencocokkan jumlah di rak.'],
+    ['Catatan', 'Riwayat penjualan, kasbon, dan uang keluar. Ketuk satu catatan untuk melihat detail, mengubah data, atau mencetak ulang struk.'],
+    ['Laporan', 'Pilih jenis laporan dan periodenya (hari, bulan, atau tanggal tertentu), lalu unduh sebagai file CSV bila perlu.'],
+    ['Atur Fitur', 'Nyalakan hanya fitur yang dibutuhkan usahamu, misalnya kasbon, harga grosir, barcode, atau pegawai. Menu menyesuaikan otomatis.'],
+    ['Keamanan & data', 'Setiap pengguna masuk dengan PIN. Simpan kode pemulihan PIN dan aktifkan cadangan online agar data aman bila HP hilang atau rusak.'],
+  ];
+  document.getElementById('profile-help').onclick = () => openThemedModal('Panduan Penggunaan NEKO POS', `<div class="themed-form tutorial-list">${TUTORIAL.map(([t, d], i) => `<div><b>${i + 1}. ${t}</b><p>${d}</p></div>`).join('')}<p class="sb-muted">Butuh bantuan? Buka Atur Fitur → Laporkan masalah, atau hubungi admin lewat WhatsApp.</p></div>`);
+
+  // ----- Form pengaturan: tombol Simpan tegas, tersimpan permanen, ada konfirmasi -----
+  [['addOption', 'Opsi disimpan.'], ['addSettingItem', 'Tersimpan.'], ['addDiscount', 'Promo disimpan.']].forEach(([fn, msg]) => {
+    const base = window[fn];
+    if (typeof base !== 'function') return;
+    window[fn] = function () { const before = JSON.stringify(settingsData); base.apply(this, arguments); if (JSON.stringify(settingsData) !== before) { saveNekoData(); notify(msg); } else notify('Isi dulu kolomnya.'); };
+  });
+  addOption = window.addOption; addSettingItem = window.addSettingItem; addDiscount = window.addDiscount;
+  window.deleteOption = i => { const o = settingsData.options[i]; if (!o || !confirm(`Hapus opsi "${o.name}"?`)) return; settingsData.options.splice(i, 1); saveNekoData(); settingsDetail('Template Opsi'); notify('Opsi dihapus.'); };
+  const baseSettingsDetail330 = settingsDetail;
+  settingsDetail = function (name) {
+    baseSettingsDetail330.apply(this, arguments);
+    content.querySelectorAll('.stock-add-product').forEach(b => { if (/^Simpan/.test(b.textContent.trim())) b.classList.add('nk-save'); });
+    if (name === 'Template Opsi') {
+      const rows = [...content.querySelectorAll('.detail-line')];
+      rows.forEach((r, i) => r.insertAdjacentHTML('beforeend', `<button type="button" class="edit-chip del" onclick="deleteOption(${i})">Hapus</button>`));
+      if (rows.length) rows[0].insertAdjacentHTML('beforebegin', '<h3 class="nk-list-title">Opsi tersimpan</h3>');
+    }
+  };
+
+  // ----- Barcode: ubah, hapus, cari; juga di form barang -----
+  window.filterBarcodeRows = q => { q = String(q || '').toLowerCase().trim(); document.querySelectorAll('.barcode-row').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); }); };
+  window.editBarcode = i => {
+    const p = products[i];
+    if (!p) return;
+    const now = barcodeRegistry[p.name] || p.sku || '';
+    const code = prompt(`Kode barcode untuk ${p.name}:`, now);
+    if (code === null) return;
+    const c = code.trim();
+    if (!c) return window.deleteBarcode(i);
+    if (products.some(x => x !== p && (barcodeRegistry[x.name] === c || x.sku === c))) { notify('Kode barcode sudah dipakai barang lain.'); return; }
+    barcodeRegistry[p.name] = c; if (p.sku) p.sku = c;
+    saveNekoData(); renderOperations(); notify('Barcode diperbarui.');
+  };
+  window.deleteBarcode = i => {
+    const p = products[i];
+    if (!p || !confirm(`Hapus barcode ${p.name}?`)) return;
+    delete barcodeRegistry[p.name]; p.sku = '';
+    saveNekoData(); renderOperations(); notify('Barcode dihapus.');
+  };
+  const baseAddProduct330 = addProduct;
+  addProduct = function (editIndex) {
+    baseAddProduct330.apply(this, arguments);
+    const form = document.getElementById('new-product-form');
+    if (!form) return;
+    const old = Number.isInteger(editIndex) ? products[editIndex] : null, oldName = old?.name;
+    const code = old ? (barcodeRegistry[old.name] || old.sku || '') : '';
+    const submit = form.querySelector('button[type=submit], .gradient-button, button:last-of-type');
+    (submit || form.lastElementChild).insertAdjacentHTML('beforebegin', `<label>Barcode (opsional)<input name="barcode" inputmode="numeric" autocomplete="off" placeholder="Ketik atau scan kode di kemasan" value="${esc(code)}"></label>`);
+    form.addEventListener('submit', () => setTimeout(() => {
+      const name = String(new FormData(form).get('name') || '').trim(), c = String(form.barcode.value || '').trim();
+      const p = products.find(x => x.name === name);
+      if (!p) return;
+      if (oldName && oldName !== name && barcodeRegistry[oldName]) { barcodeRegistry[name] = barcodeRegistry[oldName]; delete barcodeRegistry[oldName]; }
+      if (c && products.some(x => x !== p && (barcodeRegistry[x.name] === c || x.sku === c))) { notify('Barang tersimpan, tapi barcode sudah dipakai barang lain.'); return; }
+      if (c) barcodeRegistry[name] = c; else { delete barcodeRegistry[name]; p.sku = ''; }
+      saveNekoData();
+    }, 0));
+  };
+  // ===================== 3.3.0 tahap 3: paket langganan =====================
+  // Paket dibaca dari server (diatur admin). Riset = gratis 30 hari dengan fitur Basic, Demo = semua fitur (Pro).
+  // Paket habis = mode lihat saja: catatan, laporan, unduh CSV, dan cadangan tetap bisa; jualan dan ubah data tidak.
+  const PLAN_PRICE = { Pemula: [10000, 99000], Basic: [19000, 190000], Pro: [39000, 390000] };
+  const PEMULA_TRX = 500, PEMULA_ITEMS = 100, BASIC_STAFF = 1;
+  const FEATURE_TIER = {
+    kasbon: 'Pemula', hitung: 'Pemula', busuk: 'Pemula', bon: 'Pemula', malam: 'Pemula', opsi: 'Pemula', closing: 'Pemula',
+    grosir: 'Basic', ecer: 'Basic', timbang: 'Basic', promo: 'Basic', jasa: 'Basic', barcode: 'Basic', expiry: 'Basic', consign: 'Basic',
+    report: 'Basic', retur: 'Basic', supplier: 'Basic', hpp: 'Basic', ojol: 'Basic', staff: 'Basic',
+    servis: 'Pro', varian: 'Pro', shift: 'Pro', target: 'Pro', cabang: 'Pro',
+  };
+  const PLAN_DETAIL = {
+    Pemula: ['Jualan & struk (cetak / WA)', `Sampai ${PEMULA_TRX} transaksi per bulan`, `Sampai ${PEMULA_ITEMS} barang`, 'Kasbon & tagih lewat WA', 'Catat uang keluar', 'Laporan harian & bulanan', 'Cadangan online', '1 HP'],
+    Basic: ['Semua fitur Pemula', 'Transaksi & barang tanpa batas', 'Harga grosir, eceran, timbangan', 'Diskon, promo & member', 'Jual jasa (pulsa, servis kecil)', 'Barcode & scan kamera', 'Pengingat kedaluwarsa', 'Belanja ke grosir, supplier & retur', '8 jenis laporan + unduh CSV', '1 akun kasir · 2 HP'],
+    Pro: ['Semua fitur Basic', 'Servis & tanda terima (status, DP, garansi)', 'Varian & paket barang', 'Bayar 2 metode, harga per channel', 'Pegawai tanpa batas + hak akses', 'Shift kasir & selisih kas', 'Laporan per pegawai & riwayat aktivitas', 'Target penjualan & cabang', '4 HP'],
+  };
+  const tierRank = t => ['Pemula', 'Basic', 'Pro'].indexOf(t);
+
+  // ID perangkat: Android ID dari aplikasi (di-hash), atau acak untuk browser. Dipakai server: satu HP sekali masa coba.
+  let deviceId330 = localStorage.getItem('neko-device') || '';
+  window.nekoDeviceId = () => deviceId330;
+  (async () => {
+    try {
+      const h = window.flutter_inappwebview;
+      const raw = h && h.callHandler ? await h.callHandler('deviceId') : null;
+      if (raw) deviceId330 = 'a' + nekoSha256Hex('neko-pos:' + raw).slice(0, 40);
+    } catch { /* bukan di aplikasi */ }
+    if (!deviceId330) deviceId330 = 'w' + [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem('neko-device', deviceId330);
+  })();
+
+  function planNow() {
+    if (!settingsData.account) return { plan: 'Pro', tier: 'Pro', label: 'Coba dulu', demo: true };
+    let p = settingsData.plan;
+    const t = serverNow();
+    if (p && p.trying && Date.parse(p.until) <= t) p = { ...p.base, tried: p.tried };
+    if (!p || !p.plan) {
+      // Belum tercatat di server: masa coba lokal.
+      const left = trialLeft();
+      p = { plan: 'Riset', until: new Date(t + left * 86400000).toISOString(), local: true };
+    }
+    const expired = !!p.until && Date.parse(p.until) <= t;
+    const left = p.until ? Math.max(0, Math.ceil((Date.parse(p.until) - t) / 86400000)) : null;
+    const tier = p.plan === 'Riset' ? 'Basic' : p.plan === 'Demo' ? 'Pro' : p.plan;
+    const name = p.trying ? `Coba ${p.plan} (1 hari)` : p.plan === 'Riset' ? 'Riset (gratis)' : p.plan + (p.cycle ? ' · ' + p.cycle : '');
+    return { ...p, tier, expired, left, label: expired ? `${name} · habis` : name };
+  }
+  const monthSales = () => { const m = today().slice(0, 7); return sales.filter(s => s.status !== 'Void' && saleDay(s).slice(0, 7) === m).length; };
+  window.nekoPlanInfo = () => { const p = planNow(); return { ...p, quota: p.tier === 'Pemula' ? PEMULA_TRX : 0, used: monthSales() }; };
+  const readOnly = () => planNow().expired;
+  // Nama paket yang dibutuhkan fitur ini kalau paket aktif belum mencakupnya; '' kalau boleh.
+  function featureLock(key) {
+    const need = FEATURE_TIER[key];
+    if (!need) return '';
+    const p = planNow();
+    return tierRank(p.tier) >= tierRank(need) ? '' : need;
+  }
+  function featureRows(pro) {
+    return FEATURES.filter(f => (FEATURE_TIER[f[0]] === 'Pro') === pro).sort((a, b) => tierRank(FEATURE_TIER[a[0]]) - tierRank(FEATURE_TIER[b[0]]))
+      .map(([key, name, desc, icon, open]) => {
+        const lock = featureLock(key);
+        return `<div class="sb-feat${lock ? ' locked' : ''}"><span class="sb-ic">${nekoIcon(icon)}</span><p>${name}<small>${desc}</small></p>${lock ? `<button type="button" class="sb-chip lock" data-lock="${key}">${nekoIcon('lock')}${lock}</button>` : open && feat(key) ? `<button type="button" class="sb-chip" data-open="${key}">Buka</button>` : ''}<button type="button" class="sb-sw ${feat(key) ? 'on' : ''}" role="switch" aria-checked="${feat(key)}" aria-label="${name}" data-feature="${key}"></button></div>`;
+      }).join('');
+  }
+  function planUpsell(plan, what) {
+    const p = planNow(), canTry = isOwner() && !!signupKey() && !(p.tried || []).includes(plan) && !p.trying;
+    openThemedModal(`Ada di paket ${plan}`, `<div class="themed-form"><p>${esc(what)} termasuk paket <b>${plan}</b>. Paketmu sekarang: <b>${esc(p.label)}</b>.</p>
+      ${isOwner() ? `<button type="button" class="gradient-button" id="up-see">Lihat paket</button>${canTry ? `<button type="button" class="sb-undo" id="up-try">Coba ${plan} gratis 1 hari</button>` : ''}` : '<p class="sb-muted">Minta pemilik toko untuk mengubah paket.</p>'}</div>`);
+    const see = document.getElementById('up-see'); if (see) see.onclick = () => { closeModal(); openLangganan(); };
+    const tr = document.getElementById('up-try'); if (tr) tr.onclick = () => tryPlan(plan);
+  }
+  window.planUpsell = planUpsell;
+
+  async function refreshPlan() {
+    if (!settingsData.account || !signupKey() || !navigator.onLine) return;
+    try {
+      const [code, res] = await cloudCall('POST', '/api/plan', { phone: settingsData.account.phone, key: signupKey(), device: window.nekoDeviceId() }, '');
+      if (code !== 200) return;
+      noteServerTime(res);
+      const sig = x => JSON.stringify([x?.plan, x?.cycle, x?.until, !!x?.trying]), before = sig(settingsData.plan);
+      settingsData.plan = { plan: res.plan, cycle: res.cycle, until: res.until, trying: !!res.trying, base: res.base || null, tried: res.tried || [], checked: Date.now() };
+      baseSave300();
+      if (before !== sig(settingsData.plan) && document.getElementById('workspace')?.classList.contains('active')) { decorate(); showWorkspace(activeModule); }
+    } catch { /* offline: pakai data terakhir */ }
+  }
+  setTimeout(refreshPlan, 2500);
+  setInterval(refreshPlan, 30 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (settingsData.plan?.checked || 0) > 10 * 60000) refreshPlan(); });
+
+  async function tryPlan(plan) {
+    const [code, res] = await cloudCall('POST', '/api/plan/try', { phone: settingsData.account.phone, key: signupKey(), plan, device: window.nekoDeviceId() }, '').catch(() => [0, {}]);
+    if (code !== 200) { notify(res.error || 'Belum bisa terhubung ke server. Coba lagi saat ada internet.'); return; }
+    settingsData.plan = { plan: res.plan, cycle: res.cycle, until: res.until, trying: true, base: res.base, tried: res.tried || [], checked: Date.now() };
+    baseSave300(); closeModal(); decorate(); showWorkspace(activeModule);
+    notify(`Paket ${plan} aktif selama 1 hari. Selamat mencoba!`);
+  }
+
+  // ----- Mode lihat saja dan kuota paket Pemula -----
+  const blockWrite = () => {
+    if (!readOnly()) return false;
+    const p = planNow();
+    openThemedModal('Paket sudah habis', `<div class="themed-form"><p>Paket <b>${esc(p.plan)}</b> sudah habis, jadi aplikasi masuk <b>mode lihat saja</b>. Catatan, laporan, unduh CSV, dan cadangan data tetap bisa dibuka.</p>
+      ${isOwner() ? '<button type="button" class="gradient-button" id="ro-plan">Pilih paket langganan</button>' : '<p class="sb-muted">Minta pemilik toko untuk memperpanjang paket.</p>'}</div>`);
+    const b = document.getElementById('ro-plan'); if (b) b.onclick = () => { closeModal(); openLangganan(); };
+    return true;
+  };
+  const baseAddCart330 = addCart;
+  addCart = function () { if (blockWrite()) return; return baseAddCart330.apply(this, arguments); };
+  const baseCheckout330 = checkout;
+  checkout = function () {
+    if (blockWrite()) return;
+    const p = planNow();
+    if (p.tier === 'Pemula') {
+      const used = monthSales();
+      if (used >= PEMULA_TRX) { planUpsell('Basic', `Lebih dari ${PEMULA_TRX} transaksi per bulan`); return; }
+      const key = 'neko-quota-warn-' + today().slice(0, 7);
+      if (used >= PEMULA_TRX * 0.8 && !localStorage.getItem(key)) { localStorage.setItem(key, '1'); notify(`Transaksi bulan ini sudah ${used} dari ${PEMULA_TRX}. Paket Basic tanpa batas.`); }
+    }
+    return baseCheckout330.apply(this, arguments);
+  };
+  const baseAddProduct330b = addProduct;
+  addProduct = function (editIndex) {
+    if (blockWrite()) return;
+    if (!Number.isInteger(editIndex) && planNow().tier === 'Pemula' && products.length >= PEMULA_ITEMS) { planUpsell('Basic', `Lebih dari ${PEMULA_ITEMS} barang`); return; }
+    return baseAddProduct330b.apply(this, arguments);
+  };
+  if (typeof addEmployee === 'function') {
+    const baseAddEmployee330 = addEmployee;
+    addEmployee = function () {
+      if (blockWrite()) return;
+      const p = planNow(), n = (settingsData.employees || []).length;
+      if (p.tier !== 'Pro' && n >= (p.tier === 'Basic' ? BASIC_STAFF : 0)) { planUpsell(p.tier === 'Basic' ? 'Pro' : 'Basic', p.tier === 'Basic' ? 'Lebih dari 1 akun kasir' : 'Akun kasir / pegawai'); return; }
+      return baseAddEmployee330.apply(this, arguments);
+    };
+    window.addEmployee = addEmployee;
+  }
+
+  // ----- Catatan paket di Beranda (juga untuk kasir, tanpa tombol beli) -----
+  function planBanner() {
+    if (!settingsData.account) return '';
+    const p = planNow(), owner = isOwner();
+    const btn = owner ? '<button type="button" class="sb-chip" onclick="openLangganan()">Paket</button>' : '';
+    if (p.expired) return `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Paket ${esc(p.plan)} sudah habis · mode lihat saja<small>${owner ? 'Catatan dan laporan tetap bisa dibuka. Pilih paket untuk jualan lagi.' : 'Minta pemilik toko memperpanjang paket.'}</small></p>${btn}</div>`;
+    if (p.left != null && p.left <= 5) return `<div class="sb-note"><span class="sb-ic">${nekoIcon('gift')}</span><p>${esc(p.trying ? `Coba ${p.plan}` : 'Paket ' + p.plan)} tinggal ${p.left} hari<small>${owner ? 'Perpanjang supaya jualan tidak terhenti.' : 'Kabari pemilik toko.'}</small></p>${btn}</div>`;
+    if (p.plan === 'Riset' || p.plan === 'Demo') return `<button type="button" class="sb-trial"${owner ? ' onclick="openLangganan()"' : ''}>${nekoIcon('gift')}${p.plan === 'Riset' ? 'Masa coba gratis' : 'Demo'} · sisa ${p.left} hari${owner ? ' ›' : ''}</button>`;
+    if (p.tier === 'Pemula') { const used = monthSales(); if (used >= PEMULA_TRX * 0.8) return `<div class="sb-note${used >= PEMULA_TRX ? ' red' : ''}"><span class="sb-ic">${nekoIcon('chart')}</span><p>Transaksi bulan ini ${used} dari ${PEMULA_TRX}<small>Paket Basic tanpa batas transaksi.</small></p>${btn}</div>`; }
+    return '';
+  }
+  const baseDash330 = renderDashboard;
+  renderDashboard = function () {
+    baseDash330.apply(this, arguments);
+    const html = planBanner(), at = content.querySelector('.sb-hello') || content.querySelector('.sb-h');
+    if (html && at) at.insertAdjacentHTML('afterend', html);
+  };
+  const baseFeatures330 = CUSTOM['Atur Fitur'][0];
+  CUSTOM['Atur Fitur'][0] = function () {
+    baseFeatures330.apply(this, arguments);
+    if (settingsData.account) {
+      const p = planNow();
+      content.insertAdjacentHTML('afterbegin', `<div class="sb-note${p.expired ? ' red' : ''}"><span class="sb-ic">${nekoIcon('gift')}</span><p>Paket: ${esc(p.label)}<small>${p.left != null && !p.expired ? `Sisa ${p.left} hari · ` : ''}Fitur bergembok ada di paket yang lebih tinggi.</small></p>${isOwner() ? '<button type="button" class="sb-chip" onclick="openLangganan()">Paket</button>' : ''}</div>`);
+    }
+    content.querySelectorAll('[data-lock]').forEach(b => b.onclick = () => planUpsell(b.textContent.trim(), FEATURES.find(f => f[0] === b.dataset.lock)[1]));
+  };
+  // Pengguna Mode Lengkap lama: fitur yang dulu ada di menu ☰ dinyalakan sekali supaya tidak hilang.
+  (() => {
+    const u = ui();
+    if (u.mode !== 'full') return;
+    ['report', 'promo', 'staff', 'retur', 'supplier', 'shift', 'target', 'kasbon'].forEach(k => { if (u.features[k] === undefined) u.features[k] = true; });
+    u.mode = 'simple';
+    baseSave300();
+  })();
+
+  // ----- Halaman paket -----
+  const rp = n => 'Rp ' + n.toLocaleString('id-ID');
+  let planCycle = 'Bulanan';
+  window.openLangganan = () => {
+    const p = planNow(), y = planCycle === 'Tahunan' ? 1 : 0;
+    const card = name => {
+      const price = PLAN_PRICE[name][y], current = !p.expired && !p.trying && p.plan === name;
+      const canTry = !!settingsData.account && !!signupKey() && !(p.tried || []).includes(name) && !p.trying && tierRank(name) > tierRank(p.tier);
+      return `<div class="nk-plan${name === 'Basic' ? ' best' : ''}"><div class="nk-plan-head"><b>${name}</b>${name === 'Basic' ? '<span>PALING PAS</span>' : ''}</div>
+        <div class="nk-plan-price">${rp(price)}<small>/${y ? 'tahun' : 'bulan'}</small></div>${y ? `<small class="nk-save">Hemat ${rp(PLAN_PRICE[name][0] * 12 - price)} dibanding bulanan</small>` : ''}
+        <details${name === 'Basic' ? ' open' : ''}><summary>Rincian fitur</summary><ul>${PLAN_DETAIL[name].map(x => `<li>${nekoIcon('check')}<span>${x}</span></li>`).join('')}</ul></details>
+        ${current ? '<button type="button" class="sb-undo" disabled>Paket aktif</button>' : `<button type="button" class="gradient-button" data-sub="${name}">Langganan ${name}</button>`}
+        ${canTry ? `<button type="button" class="sb-undo" data-try="${name}">Coba gratis 1 hari</button>` : ''}</div>`;
+    };
+    openThemedModal('Paket NEKO POS', `<div class="themed-form">
+      ${settingsData.account ? `<div class="nk-mine${p.expired ? ' red' : ''}"><small>Paket Anda</small><b>${esc(p.label)}</b><span>${p.until ? (p.expired ? 'Habis sejak ' : 'Berlaku sampai ') + new Date(p.until).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Tanpa batas waktu'}</span></div>` : ''}
+      <div class="sb-seg" role="radiogroup" aria-label="Lama langganan"><button type="button" data-cycle="Bulanan" class="${y ? '' : 'on'}">Bulanan</button><button type="button" data-cycle="Tahunan" class="${y ? 'on' : ''}">Tahunan</button></div>
+      ${['Pemula', 'Basic', 'Pro'].map(card).join('')}
+      <p class="sb-muted">Setelah formulir dikirim, admin membalas lewat WhatsApp dengan detail pembayaran, lalu paket diaktifkan.</p></div>`);
+    document.querySelectorAll('[data-cycle]').forEach(b => b.onclick = () => { planCycle = b.dataset.cycle; openLangganan(); });
+    document.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => subscribeForm(b.dataset.sub));
+    document.querySelectorAll('[data-try]').forEach(b => b.onclick = () => tryPlan(b.dataset.try));
+  };
+  openLangganan = window.openLangganan;
+  function subscribeForm(plan) {
+    if (!settingsData.account) { notify('Buat akun dulu untuk berlangganan.'); return; }
+    const acc = settingsData.account, prof = settingsData.profile;
+    openThemedModal('Formulir Langganan', `<form class="themed-form" id="sub-form">
+      <label>Paket<select name="plan">${['Pemula', 'Basic', 'Pro'].map(n => `<option ${n === plan ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Lama langganan<select name="cycle"><option ${planCycle === 'Bulanan' ? 'selected' : ''}>Bulanan</option><option ${planCycle === 'Tahunan' ? 'selected' : ''}>Tahunan</option></select></label>
+      <label>Mau bayar lewat<select name="method"><option>Transfer bank</option><option>QRIS</option><option>DANA</option><option>GoPay</option><option>OVO</option></select></label>
+      <label>Catatan (opsional)<input name="note" maxlength="120" placeholder="Contoh: minta struk pembayaran"></label>
+      <div class="nk-sub-acc"><span>Nama usaha<b>${esc(prof.brand || '-')}</b></span><span>No. HP<b>${esc(acc.phone || '-')}</b></span><span>Pemilik<b>${esc(prof.owner || currentUserName() || '-')}</b></span></div>
+      <p class="nk-total" id="sub-total"></p>
+      <button class="gradient-button" type="submit">Kirim lewat WhatsApp</button>
+      <p class="sb-muted">Detail pembayaran dikirim admin lewat balasan WhatsApp. Jangan transfer ke nomor/rekening dari pihak lain.</p></form>`);
+    const form = document.getElementById('sub-form');
+    const total = () => { const f = new FormData(form); document.getElementById('sub-total').textContent = `Total: ${rp(PLAN_PRICE[f.get('plan')][f.get('cycle') === 'Tahunan' ? 1 : 0])} / ${f.get('cycle') === 'Tahunan' ? 'tahun' : 'bulan'}`; };
+    form.onchange = total; total();
+    form.onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(form), pl = f.get('plan'), cy = f.get('cycle'), method = f.get('method'), note = String(f.get('note') || '').trim().slice(0, 120);
+      const price = PLAN_PRICE[pl][cy === 'Tahunan' ? 1 : 0];
+      if (signupKey()) cloudCall('POST', '/api/plan/request', { phone: acc.phone, key: signupKey(), plan: pl, cycle: cy, method, note }, '').catch(() => {});
+      wa(`Halo admin NEKO POS, saya mau berlangganan.\n\nPaket: ${pl} (${cy}) - ${rp(price)}\nNama usaha: ${prof.brand || '-'}\nNo. HP akun: ${acc.phone || '-'}\nPemilik: ${prof.owner || currentUserName() || '-'}\nMau bayar lewat: ${method}${note ? `\nCatatan: ${note}` : ''}\nVersi aplikasi: ${appVersion()}\n\nMohon dikirim detail pembayarannya. Terima kasih.`, ADMIN_WA);
+      closeModal();
+      notify('Formulir dikirim. Tunggu balasan admin di WhatsApp.');
+    };
+  }
+  // ===================== 3.3.0: jual jasa, riwayat laporan per tanggal/bulan =====================
+  // Jasa = barang bersatuan 'jasa' (stok tidak dihitung, harga bisa diubah saat jual). Sudah dipakai paket barang bengkel/salon.
+  const isJasa = p => !!p && p.unit === 'jasa';
+  const JASA_STOCK = 999;
+  const baseAddProduct330c = addProduct;
+  addProduct = function (editIndex) {
+    baseAddProduct330c.apply(this, arguments);
+    const form = document.getElementById('new-product-form');
+    if (!form || !feat('jasa')) return;
+    const old = Number.isInteger(editIndex) ? products[editIndex] : null, sel = form.querySelector('select[name=type]');
+    sel.insertAdjacentHTML('beforeend', `<option value="Jasa" ${isJasa(old) ? 'selected' : ''}>Jasa (tanpa stok)</option>`);
+    const stockRow = form.querySelector('input[name=stock]').closest('.form-two');
+    const sync = () => { const j = sel.value === 'Jasa'; stockRow.hidden = j; if (j) { form.stock.value = JASA_STOCK; form.unit.value = 'jasa'; } else if (form.unit.value === 'jasa') form.unit.value = 'pcs'; };
+    sel.addEventListener('change', sync); sync();
+    form.addEventListener('submit', () => setTimeout(() => {
+      if (sel.value !== 'Jasa') return;
+      const p = products.find(x => x.name === String(form.name.value || '').trim());
+      if (p) { p.type = 'Produk Jadi'; p.unit = 'jasa'; p.stock = JASA_STOCK; p.minStock = 0; saveNekoData(); }
+    }, 0), true);
+  };
+  const baseAddCart330c = addCart;
+  addCart = function (name) {
+    const p = products.find(x => x.name === name);
+    if (!isJasa(p) || !feat('jasa') || readOnly()) return baseAddCart330c.apply(this, arguments);
+    openThemedModal(esc(p.name), `<form class="themed-form" id="jasa-form"><label>Harga jasa<input name="price" type="number" inputmode="numeric" min="0" value="${+p.price || 0}" required></label><label>Catatan (opsional)<input name="note" maxlength="60" placeholder="Contoh: nomor HP pelanggan"></label><button class="gradient-button" type="submit">Masukkan ke keranjang</button></form>`);
+    const f = document.getElementById('jasa-form');
+    f.price.select();
+    f.onsubmit = e => {
+      e.preventDefault();
+      cart.push({ name: p.name, price: Math.max(0, Math.round(+f.price.value || 0)), qty: 1, note: strip(f.note.value.trim()), unit: 'jasa', fixed: true });
+      closeModal(); notify(p.name + ' ditambahkan ke keranjang'); renderPOS();
+    };
+  };
+  const baseStock330c = applySaleStock;
+  applySaleStock = function () { baseStock330c.apply(this, arguments); products.forEach(p => { if (isJasa(p)) p.stock = JASA_STOCK; }); };
+
+  RPT.push('Penjualan Jasa');
+  reportDescriptions['Penjualan Jasa'] = 'Jasa yang terjual, terpisah dari barang';
+  const baseBuild330 = buildReport;
+  buildReport = function (name, r) {
+    if (name !== 'Penjualan Jasa') return baseBuild330.apply(this, arguments);
+    const rows = [];
+    salesIn(r).forEach(s => (s.items || []).forEach(it => { if (isJasa(products.find(p => p.name === it[0]))) rows.push([saleDay(s), s.id, it[0], +it[1] || 0, Math.round(+it[2] || 0)]); }));
+    const sum = rows.reduce((a, x) => a + x[4], 0);
+    return { cards: [['Total jasa', rupiah(sum)], ['Jumlah jasa', rows.length]], head: ['Tanggal', 'No. transaksi', 'Jasa', 'Jumlah', 'Total'], rows,
+      note: rows.length ? '' : 'Belum ada jasa terjual di periode ini. Tambah jasa di Barang → jenis "Jasa".' };
+  };
+
+  // ----- Periode laporan: pilih bulan atau rentang tanggal -----
+  const basePeriodRange330 = periodRange;
+  const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const monthName = ym => { const [y, m] = ym.split('-').map(Number); return `${BULAN[m - 1]} ${y}`; };
+  const fmtDay = d => new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  function rangeOf(p) {
+    if (p.startsWith('Bulan:')) { const [y, m] = p.slice(6).split('-').map(Number); return [localISO(new Date(y, m - 1, 1)), localISO(new Date(y, m, 0))]; }
+    if (p.startsWith('Rentang:')) return p.slice(8).split('..');
+    return basePeriodRange330(p);
+  }
+  function periodLabel(p) {
+    if (p.startsWith('Bulan:')) return monthName(p.slice(6));
+    if (p.startsWith('Rentang:')) { const [a, b] = p.slice(8).split('..'); return a === b ? fmtDay(a) : `${fmtDay(a)} – ${fmtDay(b)}`; }
+    return p;
+  }
+  // Bulan yang punya transaksi, terbaru dulu.
+  const saleMonths = () => [...new Set([...sales.filter(s => s.status !== 'Void').map(s => saleDay(s)), ...expenses.map(x => dateISO(x.date))].filter(Boolean).map(d => d.slice(0, 7)))].sort().reverse();
+  function pickPeriod(name) {
+    const months = saleMonths(), t = today();
+    openThemedModal('Pilih periode laporan', `<form class="themed-form" id="rp-form">
+      <label>Per bulan<select name="month"><option value="">— pilih bulan —</option>${months.map(m => `<option value="${m}">${monthName(m)}</option>`).join('')}</select></label>
+      <p class="sb-muted">atau rentang tanggal</p>
+      <div class="form-two"><label>Dari<input name="from" type="date" max="${t}"></label><label>Sampai<input name="to" type="date" max="${t}"></label></div>
+      <button class="gradient-button" type="submit">Tampilkan</button></form>`);
+    const f = document.getElementById('rp-form');
+    f.month.onchange = () => { if (f.month.value) { f.from.value = ''; f.to.value = ''; } };
+    f.onsubmit = e => {
+      e.preventDefault();
+      if (f.month.value) rptPeriod = 'Bulan:' + f.month.value;
+      else if (f.from.value) { const a = f.from.value, b = f.to.value || a; rptPeriod = 'Rentang:' + (a <= b ? `${a}..${b}` : `${b}..${a}`); }
+      else { notify('Pilih bulan atau tanggal dulu.'); return; }
+      closeModal(); reportDetail(name);
+    };
+  }
+  periodRange = rangeOf;
+  const baseDetail330 = reportDetail;
+  reportDetail = function (name) {
+    baseDetail330.apply(this, arguments);
+    const pills = content.querySelector('.rpt-periods');
+    if (!pills) return;
+    const custom = !PERIODS.includes(rptPeriod);
+    pills.insertAdjacentHTML('beforeend', `<button class="pill ${custom ? 'active' : ''}" id="rp-pick">${custom ? esc(periodLabel(rptPeriod)) : 'Pilih tanggal / bulan'}</button>`);
+    document.getElementById('rp-pick').onclick = () => pickPeriod(name);
+    // Label periode di file CSV ikut periode yang dipilih.
+    const csv = document.getElementById('rpt-csv'), r = rangeOf(rptPeriod), real = rptPeriod;
+    if (csv && custom) { const base = csv.onclick; csv.onclick = () => { rptPeriod = periodLabel(real); try { base(); } finally { rptPeriod = real; } }; }
+    if (csv && custom) csv.title = `${r[0]} s/d ${r[1]}`;
+  };
+  // Riwayat per bulan di halaman Laporan: ketuk satu bulan untuk membuka Untung-Rugi bulan itu.
+  const baseReports330 = renderReports;
+  renderReports = function () {
+    reportGroups.Dasar = RPT.filter(x => x !== 'Penjualan Jasa' || feat('jasa'));
+    baseReports330.apply(this, arguments);
+    const months = saleMonths().slice(0, 24);
+    if (!months.length) return;
+    const row = m => {
+      const r = rangeOf('Bulan:' + m), list = salesIn(r), net = list.reduce((a, s) => a + saleNet(s), 0);
+      const untung = net - Math.round(list.reduce((a, s) => a + costOf(s), 0)) - expensesIn(r).reduce((a, x) => a + (+x.amount || 0), 0);
+      return `<button type="button" class="nk-month" data-month="${m}"><span><b>${monthName(m)}</b><small>${list.length} transaksi</small></span><span><b>${rupiah(net)}</b><small class="${untung >= 0 ? 'green' : 'negative'}">untung ${rupiah(untung)}</small></span></button>`;
+    };
+    content.insertAdjacentHTML('beforeend', `<h3 class="nk-list-title">Riwayat per bulan</h3><div class="nk-months">${months.map(row).join('')}</div>`);
+    content.querySelectorAll('[data-month]').forEach(b => b.onclick = () => { rptPeriod = 'Bulan:' + b.dataset.month; reportDetail('Untung-Rugi'); });
+  };
+  // ===================== 3.3.0 tahap 4: fitur paket Pro =====================
+  const isPro = () => planNow().tier === 'Pro';
+  const fmtDate = t => new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const waTo = phone => { const d = String(phone || '').replace(/\D/g, ''); return d.startsWith('0') ? '62' + d.slice(1) : d; };
+
+  // ----- Kasir pencatat & riwayat aktivitas pada setiap jualan -----
+  const baseMakeSale330 = makeSale;
+  makeSale = function () {
+    const sale = baseMakeSale330.apply(this, arguments);
+    sale.cashier = currentUserName() || currentRole() || '-';
+    if (typeof activeShiftId !== 'undefined' && activeShiftId) sale.shift = activeShiftId;
+    if (checkoutState.split) { sale.split = checkoutState.split; sale.payment = checkoutState.split.map(x => x[0]).join(' + '); }
+    return sale;
+  };
+  const baseStock330d = applySaleStock;
+  applySaleStock = function (sale) {
+    baseStock330d.apply(this, arguments);
+    // Paket/bundel: stok barang isinya ikut berkurang.
+    (sale.items || []).forEach(it => {
+      const b = products.find(p => p.name === it[0] && Array.isArray(p.bundle));
+      if (!b) return;
+      b.stock = JASA_STOCK;
+      b.bundle.forEach(([name, qty]) => { const p = products.find(x => x.name === name); if (p) p.stock = Math.max(0, round3((+p.stock || 0) - qty * (+it[1] || 0))); });
+    });
+    if (typeof logActivity === 'function') logActivity('Penjualan', `${sale.id} · ${rupiah(+sale.total || 0)} · ${sale.payment || ''}`);
+    checkoutState.split = null;
+  };
+
+  // ----- Bayar 2 metode (Pro) -----
+  const baseRenderCheckout330 = renderCheckout;
+  renderCheckout = function () {
+    baseRenderCheckout330.apply(this, arguments);
+    const at = document.querySelector('#module-content .checkout-member');
+    if (!at) return;
+    const s = checkoutState.split;
+    at.insertAdjacentHTML('beforebegin', `<button type="button" class="nk-split" id="nk-split">${nekoIcon('wallet')}<span>${s ? `Bayar 2 metode: ${s.map(x => `${esc(x[0])} ${rupiah(x[1])}`).join(' + ')}` : 'Bayar 2 metode'}</span>${isPro() ? '' : nekoIcon('lock')}</button>`);
+    document.getElementById('nk-split').onclick = () => {
+      if (!isPro()) { planUpsell('Pro', 'Bayar 2 metode'); return; }
+      const pays = (settingsData.payments || ['Tunai', 'QRIS', 'Transfer Bank']).filter(x => x !== 'Kasbon'), total = checkoutGrand();
+      const opts = sel => pays.map(p => `<option ${p === sel ? 'selected' : ''}>${esc(p)}</option>`).join('');
+      openThemedModal('Bayar 2 metode', `<form class="themed-form" id="split-form"><p>Total ${rupiah(total)}</p>
+        <div class="form-two"><label>Metode 1<select name="m1">${opts(pays[0])}</select></label><label>Jumlah<input name="a1" type="number" inputmode="numeric" min="1" max="${total - 1}" value="${s ? s[0][1] : Math.round(total / 2)}" required></label></div>
+        <div class="form-two"><label>Metode 2<select name="m2">${opts(pays[1] || pays[0])}</select></label><label>Sisanya<input name="a2" readonly></label></div>
+        <button class="gradient-button" type="submit">Pakai</button>${s ? '<button type="button" class="sb-undo" id="split-off">Batalkan bayar 2 metode</button>' : ''}</form>`);
+      const f = document.getElementById('split-form'), sync = () => { f.a2.value = rupiah(Math.max(0, total - (+f.a1.value || 0))); };
+      f.a1.oninput = sync; sync();
+      f.onsubmit = e => { e.preventDefault(); const a1 = Math.round(+f.a1.value || 0); if (a1 <= 0 || a1 >= total || f.m1.value === f.m2.value) { notify('Isi jumlah di bawah total dan pilih 2 metode berbeda.'); return; } checkoutState.split = [[f.m1.value, a1], [f.m2.value, total - a1]]; checkoutState.paid = total; closeModal(); renderCheckout(); };
+      const off = document.getElementById('split-off'); if (off) off.onclick = () => { checkoutState.split = null; closeModal(); renderCheckout(); };
+    };
+  };
+
+  // ----- Hak akses per pegawai (Pro) -----
+  const PERMS = [['pos', 'Jual (kasir)'], ['sales', 'Catatan penjualan'], ['dashboard', 'Beranda & ringkasan'], ['products', 'Barang'], ['stock', 'Stok'], ['purchases', 'Belanja ke grosir'], ['expenses', 'Uang keluar'], ['reports', 'Laporan']];
+  const baseRolePermission330 = rolePermission;
+  rolePermission = function (role) {
+    if (role === undefined && activeSession && activeSession.role !== 'Owner' && isPro()) {
+      const e = (settingsData.employees || []).find(x => x.name === activeSession.name);
+      if (e && Array.isArray(e.perms)) return e.perms;
+    }
+    return baseRolePermission330.apply(this, arguments);
+  };
+  function renderAkses() {
+    const emps = settingsData.employees || [];
+    content.innerHTML = `${panelTitle('Pegawai & Hak Akses', 'nekoHistoryBack()')}
+      ${isPro() ? '' : `<div class="sb-note"><span class="sb-ic">${nekoIcon('lock')}</span><p>Hak akses per pegawai ada di paket Pro<small>Tanpa Pro, pegawai memakai hak akses bawaan perannya.</small></p><button type="button" class="sb-chip" onclick="planUpsell('Pro','Hak akses per pegawai')">Paket</button></div>`}
+      ${emps.length ? emps.map((e, i) => { const cur = Array.isArray(e.perms) ? e.perms : baseRolePermission330(e.role); return `<div class="stock-panel"><h3>${esc(e.name)} <small class="sb-muted">${esc(e.role || 'Kasir')}</small></h3>
+        <div class="nk-perms">${PERMS.map(([k, label]) => `<label><input type="checkbox" data-emp="${i}" data-perm="${k}" ${cur.includes(k) ? 'checked' : ''} ${isPro() ? '' : 'disabled'}> ${label}</label>`).join('')}</div></div>`; }).join('')
+        : '<p class="sb-muted">Belum ada pegawai. Tambah di Pengaturan → Pegawai.</p>'}
+      <h3 class="nk-list-title">Riwayat aktivitas</h3>
+      <div class="stock-panel">${(activityLog || []).slice(0, 60).map(x => `<div class="detail-line"><span><b>${esc(x.action)}</b><small>${esc(x.date)} · ${esc(x.user)}</small><small>${esc(x.detail)}</small></span></div>`).join('') || '<p class="sb-muted">Aktivitas baru akan muncul di sini.</p>'}</div>`;
+    content.querySelectorAll('[data-perm]').forEach(c => c.onchange = () => {
+      const e = emps[+c.dataset.emp], set = new Set(Array.isArray(e.perms) ? e.perms : baseRolePermission330(e.role));
+      if (c.checked) set.add(c.dataset.perm); else set.delete(c.dataset.perm);
+      e.perms = [...set]; saveNekoData();
+      if (typeof logActivity === 'function') logActivity('Ubah hak akses', `${e.name}: ${e.perms.join(', ') || 'tidak ada'}`);
+      notify('Hak akses disimpan.');
+    });
+  }
+  CUSTOM['Pegawai & Hak Akses'] = [renderAkses, 'settings'];
+
+  // ----- Servis & tanda terima (Pro) -----
+  const SV_STATUS = ['Diterima', 'Dikerjakan', 'Selesai', 'Diambil'];
+  const svList = () => (settingsData.servis = settingsData.servis || []);
+  const svMsg = o => `Halo ${o.customer}, ${settingsData.profile.brand || 'kami'} di sini.\nNota servis ${o.id}\nBarang: ${o.item}${o.serial ? ` (${o.serial})` : ''}\nKeluhan: ${o.issue || '-'}\nStatus: ${o.status}\nBiaya: ${rupiah(o.cost)}${o.dp ? `\nDP: ${rupiah(o.dp)} · Sisa: ${rupiah(Math.max(0, o.cost - o.dp))}` : ''}${o.status === 'Selesai' ? '\nBarang sudah bisa diambil.' : ''}${o.status === 'Diambil' && o.warranty ? `\nGaransi sampai ${fmtDate(o.takenAt + o.warranty * 86400000)}` : ''}\nTerima kasih.`;
+  function renderServis() {
+    const list = svList(), filter = content.dataset.sv || 'Aktif';
+    const shown = list.filter(o => filter === 'Semua' || (filter === 'Aktif' ? o.status !== 'Diambil' : o.status === filter));
+    content.innerHTML = `${panelTitle('Servis & Tanda Terima', 'nekoHistoryBack()')}
+      <button type="button" class="main-action" id="sv-new">${nekoIcon('plus')} Terima servis baru</button>
+      <div class="periods">${['Aktif', ...SV_STATUS, 'Semua'].map(x => `<button class="pill ${x === filter ? 'active' : ''}" data-svf="${x}">${x}</button>`).join('')}</div>
+      ${shown.map(o => { const i = list.indexOf(o), next = SV_STATUS[SV_STATUS.indexOf(o.status) + 1]; return `<div class="stock-panel nk-sv"><div class="nk-sv-head"><b>${esc(o.id)} · ${esc(o.item)}</b><span class="nk-sv-st st-${SV_STATUS.indexOf(o.status)}">${o.status}</span></div>
+        <small>${esc(o.customer)}${o.phone ? ' · ' + esc(o.phone) : ''} · ${fmtDate(o.created)}${o.tech ? ' · Teknisi: ' + esc(o.tech) : ''}</small>
+        <p>${esc(o.issue || '-')}</p><small>Biaya ${rupiah(o.cost)}${o.dp ? ` · DP ${rupiah(o.dp)} · sisa ${rupiah(Math.max(0, o.cost - o.dp))}` : ''}${o.takenAt && o.warranty ? ` · Garansi s.d. ${fmtDate(o.takenAt + o.warranty * 86400000)}` : ''}</small>
+        <div class="row-actions">${next ? `<button type="button" class="edit-chip" data-svn="${i}">Jadikan ${next}</button>` : ''}${o.phone ? `<button type="button" class="edit-chip" data-svwa="${i}">Kabari WA</button>` : ''}<button type="button" class="edit-chip" data-sve="${i}">Ubah</button></div></div>`; }).join('') || '<p class="sb-muted">Belum ada servis di daftar ini.</p>'}`;
+    document.getElementById('sv-new').onclick = () => svForm();
+    content.querySelectorAll('[data-svf]').forEach(b => b.onclick = () => { content.dataset.sv = b.dataset.svf; renderServis(); });
+    content.querySelectorAll('[data-sve]').forEach(b => b.onclick = () => svForm(+b.dataset.sve));
+    content.querySelectorAll('[data-svwa]').forEach(b => b.onclick = () => wa(svMsg(list[+b.dataset.svwa]), waTo(list[+b.dataset.svwa].phone)));
+    content.querySelectorAll('[data-svn]').forEach(b => b.onclick = () => svNext(+b.dataset.svn));
+  }
+  function svNext(i) {
+    if (blockWrite()) return;
+    const o = svList()[i], next = SV_STATUS[SV_STATUS.indexOf(o.status) + 1];
+    if (!next || !confirm(`Ubah status ${o.id} menjadi ${next}?`)) return;
+    o.status = next;
+    if (next === 'Selesai') o.doneAt = Date.now();
+    if (next === 'Diambil') {
+      o.takenAt = Date.now();
+      // Pelunasan dicatat sebagai penjualan, supaya masuk laporan dan untung-rugi.
+      const total = Math.max(0, Math.round(+o.cost || 0));
+      sales.unshift({ id: 'SRV-' + Date.now(), channel: 'Servis', date: new Date().toLocaleString('id-ID'), timestamp: Date.now(), total, status: 'Lunas', payment: o.pay || 'Tunai', count: 1, discount: 0, tax: 0, service: 0, costTotal: Math.max(0, +o.part || 0), branch: settingsData.branches[0], member: '', items: [[`Servis: ${o.item}`, 1, total, o.id]], subtotal: total, paid: total, change: 0, note: o.dp ? `DP ${rupiah(o.dp)} sudah dibayar` : '', cashier: currentUserName() || '-', servis: o.id, tech: o.tech || '' });
+    }
+    if (typeof logActivity === 'function') logActivity('Status servis', `${o.id}: ${next}`);
+    saveNekoData(); renderServis();
+    if (o.phone && (next === 'Selesai' || next === 'Diambil') && confirm('Kabari pelanggan lewat WhatsApp?')) wa(svMsg(o), waTo(o.phone));
+  }
+  function svForm(i) {
+    if (blockWrite()) return;
+    const o = Number.isInteger(i) ? svList()[i] : null, techs = (settingsData.employees || []).map(e => e.name);
+    openThemedModal(o ? `Ubah ${o.id}` : 'Terima servis baru', `<form class="themed-form" id="sv-form">
+      <div class="form-two"><label>Nama pelanggan<input name="customer" required maxlength="40" value="${esc(o?.customer || '')}"></label><label>No. HP<input name="phone" inputmode="tel" maxlength="16" value="${esc(o?.phone || '')}"></label></div>
+      <div class="form-two"><label>Barang / unit<input name="item" required maxlength="50" placeholder="Contoh: HP Samsung A12" value="${esc(o?.item || '')}"></label><label>No. seri / plat<input name="serial" maxlength="30" value="${esc(o?.serial || '')}"></label></div>
+      <label>Keluhan<input name="issue" maxlength="120" value="${esc(o?.issue || '')}"></label>
+      <div class="form-two"><label>Biaya total<input name="cost" type="number" min="0" inputmode="numeric" value="${+o?.cost || 0}"></label><label>DP dibayar<input name="dp" type="number" min="0" inputmode="numeric" value="${+o?.dp || 0}"></label></div>
+      <div class="form-two"><label>Modal suku cadang<input name="part" type="number" min="0" inputmode="numeric" value="${+o?.part || 0}"></label><label>Garansi (hari)<input name="warranty" type="number" min="0" max="365" inputmode="numeric" value="${o ? +o.warranty || 0 : 7}"></label></div>
+      <label>Teknisi<input name="tech" list="sv-techs" maxlength="30" value="${esc(o?.tech || '')}"><datalist id="sv-techs">${techs.map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+      <button class="gradient-button" type="submit">Simpan</button></form>`);
+    const f = document.getElementById('sv-form');
+    f.onsubmit = e => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(f));
+      const data = { customer: strip(d.customer.trim()), phone: d.phone.replace(/[^\d+]/g, ''), item: strip(d.item.trim()), serial: strip(d.serial.trim()), issue: strip(d.issue.trim()), cost: Math.max(0, Math.round(+d.cost || 0)), dp: Math.max(0, Math.round(+d.dp || 0)), part: Math.max(0, Math.round(+d.part || 0)), warranty: Math.max(0, Math.round(+d.warranty || 0)), tech: strip(d.tech.trim()) };
+      if (o) Object.assign(o, data);
+      else { const n = svList().length + 1; svList().unshift({ id: `SV-${String(n).padStart(4, '0')}`, status: 'Diterima', created: Date.now(), ...data }); }
+      saveNekoData(); closeModal(); renderServis(); notify('Servis disimpan.');
+      if (!o && data.phone && confirm('Kirim tanda terima ke pelanggan lewat WhatsApp?')) wa(svMsg(svList()[0]), waTo(data.phone));
+    };
+  }
+  CUSTOM['Servis'] = [renderServis, 'sales'];
+
+  // ----- Varian & paket barang (Pro) -----
+  function renderVarian() {
+    const base = products.filter(p => !p.variantOf && !Array.isArray(p.bundle) && !isJasa(p));
+    const groupsV = {}; products.forEach(p => { if (p.variantOf) (groupsV[p.variantOf] = groupsV[p.variantOf] || []).push(p); });
+    const bundles = products.filter(p => Array.isArray(p.bundle));
+    content.innerHTML = `${panelTitle('Varian & Paket Barang', 'nekoHistoryBack()')}
+      <div class="stock-panel"><h3>Buat varian</h3><p class="sb-muted">Contoh: Kaos → S, M, L. Setiap varian jadi barang sendiri dengan stok sendiri.</p>
+        <form class="themed-form" id="var-form"><label>Barang induk<select name="base">${base.map(p => `<option>${esc(p.name)}</option>`).join('')}</select></label>
+        <label>Pilihan (pisahkan dengan koma)<input name="vals" required placeholder="S, M, L, XL"></label><button class="gradient-button" type="submit">Simpan varian</button></form>
+        ${Object.entries(groupsV).map(([b, vs]) => `<div class="detail-line"><span>${esc(b)}<small>${vs.map(v => esc(v.name.slice(b.length).trim())).join(', ')}</small></span></div>`).join('')}</div>
+      <div class="stock-panel"><h3>Paket / bundel</h3><p class="sb-muted">Gabungan beberapa barang dengan satu harga. Stok barang isinya ikut berkurang saat paket terjual.</p>
+        <form class="themed-form" id="bun-form"><div class="form-two"><label>Nama paket<input name="name" required maxlength="50" placeholder="Paket hemat A"></label><label>Harga paket<input name="price" type="number" min="0" inputmode="numeric" required></label></div>
+        <div id="bun-rows">${bunRow()}</div><button type="button" class="sb-undo" id="bun-add">${nekoIcon('plus')} Tambah isi</button><button class="gradient-button" type="submit">Simpan paket</button></form>
+        ${bundles.map(b => `<div class="detail-line"><span>${esc(b.name)}<small>${b.bundle.map(([n, q]) => `${q}× ${esc(n)}`).join(', ')}</small></span><b>${rupiah(b.price)}</b></div>`).join('')}</div>
+      <p class="sb-muted">Harga berbeda per channel (GoFood/Grab/Shopee) diatur lewat fitur Harga ojol; diskon per barang atau kategori lewat Diskon & member.</p>`;
+    document.getElementById('bun-add').onclick = () => document.getElementById('bun-rows').insertAdjacentHTML('beforeend', bunRow());
+    document.getElementById('var-form').onsubmit = e => {
+      e.preventDefault();
+      if (blockWrite()) return;
+      const f = e.currentTarget, p = products.find(x => x.name === f.base.value);
+      if (!p) return;
+      const vals = [...new Set(f.vals.value.split(',').map(v => strip(v.trim())).filter(Boolean))];
+      let made = 0;
+      vals.forEach(v => { const name = `${p.name} ${v}`; if (products.some(x => x.name.toLowerCase() === name.toLowerCase())) return; products.push({ ...p, name, stock: 0, variantOf: p.name, bundle: undefined }); made++; });
+      saveNekoData(); renderVarian(); notify(made ? `${made} varian dibuat. Isi stoknya di Hitung Stok.` : 'Varian sudah ada.');
+    };
+    document.getElementById('bun-form').onsubmit = e => {
+      e.preventDefault();
+      if (blockWrite()) return;
+      const f = e.currentTarget, name = strip(f.name.value.trim());
+      const items = [...f.querySelectorAll('.bun-row')].map(r => [r.querySelector('select').value, Math.max(0, +r.querySelector('input').value || 0)]).filter(x => x[0] && x[1] > 0);
+      if (!items.length) { notify('Pilih isi paketnya dulu.'); return; }
+      if (products.some(x => x.name.toLowerCase() === name.toLowerCase())) { notify('Nama sudah dipakai barang lain.'); return; }
+      const cost = items.reduce((a, [n, q]) => a + (+products.find(p => p.name === n)?.cost || 0) * q, 0);
+      products.push({ name, type: 'Paket', price: Math.round(+f.price.value || 0), cost, stock: JASA_STOCK, minStock: 0, unit: 'paket', category: 'Paket', img: 'assets/logo.webp', bundle: items });
+      saveNekoData(); renderVarian(); notify('Paket disimpan.');
+    };
+  }
+  const bunRow = () => `<div class="form-two bun-row"><label>Isi<select>${products.filter(p => !Array.isArray(p.bundle) && !isJasa(p)).map(p => `<option>${esc(p.name)}</option>`).join('')}</select></label><label>Jumlah<input type="number" min="0" step="any" value="1"></label></div>`;
+  CUSTOM['Varian & Paket'] = [renderVarian, 'products'];
+  // Stok paket tidak dihitung sendiri: yang dicek stok barang isinya.
+  const baseAddCart330d = addCart;
+  addCart = function (name) {
+    const b = products.find(p => p.name === name && Array.isArray(p.bundle));
+    if (b && !readOnly()) {
+      const inCart = (cart.find(x => x.name === name)?.qty || 0) + 1;
+      const short = b.bundle.find(([n, q]) => (+products.find(p => p.name === n)?.stock || 0) < q * inCart);
+      if (short) { notify(`Stok ${short[0]} tidak cukup untuk paket ini.`); return; }
+      b.stock = JASA_STOCK;
+    }
+    return baseAddCart330d.apply(this, arguments);
+  };
+
+  // ----- Laporan Pro: per pegawai dan servis -----
+  RPT.push('Penjualan per Pegawai', 'Servis & Komisi');
+  reportDescriptions['Penjualan per Pegawai'] = 'Siapa yang melayani, berapa transaksinya';
+  reportDescriptions['Servis & Komisi'] = 'Servis per teknisi dan komisinya';
+  const baseBuild330d = buildReport;
+  buildReport = function (name, r) {
+    if (name === 'Penjualan per Pegawai') {
+      const g = groupBy(salesIn(r), s => s.cashier || 'Belum tercatat', saleGross), total = g.reduce((a, x) => a + x[1].v, 0);
+      return { cards: g.slice(0, 4).map(([k, x]) => [k, rupiah(x.v)]), head: ['Pegawai', 'Transaksi', 'Total', 'Porsi'], rows: g.map(([k, x]) => [k, x.n, x.v, pct(x.v, total)]),
+        note: 'Penjualan sebelum versi 3.3.0 belum mencatat nama pegawai.' };
+    }
+    if (name === 'Servis & Komisi') {
+      const rate = +settingsData.servisKomisi || 0, done = svList().filter(o => o.takenAt && inRange(localISO(new Date(o.takenAt)), r));
+      const g = {}; done.forEach(o => { const k = o.tech || '-'; g[k] = g[k] || { n: 0, v: 0, m: 0 }; g[k].n++; g[k].v += +o.cost || 0; g[k].m += Math.max(0, (+o.cost || 0) - (+o.part || 0)); });
+      const rows = Object.entries(g).map(([k, x]) => [k, x.n, x.v, Math.round(x.m * rate / 100)]);
+      return { cards: [['Servis selesai diambil', done.length], ['Pendapatan servis', rupiah(done.reduce((a, o) => a + (+o.cost || 0), 0))], ['Komisi teknisi', rate + '% dari jasa']],
+        head: ['Teknisi', 'Servis', 'Total', 'Komisi'], rows, note: 'Komisi = persen × (biaya − modal suku cadang). Ubah persennya di halaman Servis.' };
+    }
+    return baseBuild330d.apply(this, arguments);
+  };
+  const PRO_RPT = ['Penjualan per Pegawai', 'Servis & Komisi'];
+  const baseDetail330d = reportDetail;
+  reportDetail = function (name) {
+    if (PRO_RPT.includes(name) && !isPro()) { planUpsell('Pro', name); return; }
+    baseDetail330d.apply(this, arguments);
+  };
+  // Persen komisi teknisi diatur di halaman Servis.
+  const baseServis330 = CUSTOM['Servis'][0];
+  CUSTOM['Servis'][0] = function () {
+    baseServis330.apply(this, arguments);
+    content.insertAdjacentHTML('beforeend', `<label class="nk-komisi">Komisi teknisi (% dari jasa)<input type="number" min="0" max="100" inputmode="numeric" id="sv-kom" value="${+settingsData.servisKomisi || 0}"></label>`);
+    document.getElementById('sv-kom').onchange = e => { settingsData.servisKomisi = Math.min(100, Math.max(0, +e.target.value || 0)); saveNekoData(); notify('Komisi disimpan.'); };
+  };
+  renderServis = CUSTOM['Servis'][0];
+
+  // Halaman Pro lewat Atur Fitur; tanpa Pro diarahkan ke paket.
+  [['Servis', 'servis'], ['Varian & Paket', 'varian']].forEach(([page, key]) => {
+    const base = CUSTOM[page][0];
+    CUSTOM[page][0] = function () { if (featureLock(key)) { showWorkspace('Atur Fitur'); planUpsell('Pro', FEATURES.find(f => f[0] === key)[1]); return; } return base.apply(this, arguments); };
+  });
+  const baseFeatures330d = CUSTOM['Atur Fitur'][0];
+  CUSTOM['Atur Fitur'][0] = function () {
+    baseFeatures330d.apply(this, arguments);
+    const tiles = content.querySelector('.sb-tiles');
+    if (tiles && isOwner()) tiles.insertAdjacentHTML('beforeend', `<button type="button" onclick="showWorkspace('Pegawai & Hak Akses')">${nekoIcon('users')}<span>Pegawai &amp; hak akses</span></button>`);
+  };
+  // ===================== 3.3.0 tahap 5: HP kasir tambahan (multi-HP) =====================
+  // Pemilik membuat kode sambung (10 menit). HP kasir memakai kode itu, lalu mengirim jualannya lewat server;
+  // HP pemilik mengambil jualan itu dan mengirim daftar barang terbaru. Belum terkirim (offline) = antre di HP kasir.
+  const paired = () => settingsData.paired && !settingsData.paired.revoked ? settingsData.paired : null;
+  const catalogOf = () => ({
+    products: products.map(p => ({ ...p, img: String(p.img || '').startsWith('data:') ? 'assets/logo.webp' : p.img })),
+    features: { ...(ui().features || {}) }, payments: settingsData.payments, categories: settingsData.categories, channels: settingsData.channels,
+    tax: settingsData.tax, service: settingsData.service, brand: settingsData.profile.brand,
+  });
+  let ownerBusy = false;
+  async function ownerSync(force) {
+    if (paired() || !settingsData.account || !signupKey() || !navigator.onLine || ownerBusy) return null;
+    if (!force && !(settingsData.pairDevices || []).length) return null;
+    ownerBusy = true;
+    try {
+      const cat = catalogOf(), sig = nekoSha256Hex(JSON.stringify(cat));
+      const body = { phone: settingsData.account.phone, key: signupKey(), since: settingsData.pairSeq || 0 };
+      if (sig !== settingsData.pairCatalogSig) body.catalog = cat;
+      if (typeof force === 'number') body.revoke = force;
+      const [code, res] = await cloudCall('POST', '/api/pair/owner', body, '');
+      if (code !== 200) return null;
+      if (body.catalog) settingsData.pairCatalogSig = sig;
+      settingsData.pairDevices = res.devices || [];
+      settingsData.pairLimit = res.limit || 1;
+      let added = 0;
+      (res.sales || []).forEach(({ seq, device, sale }) => {
+        settingsData.pairSeq = Math.max(settingsData.pairSeq || 0, seq);
+        if (!sale || !sale.id || sales.some(s => s.id === sale.id)) return;
+        sale.device = device || 'HP kasir';
+        sales.unshift(sale); applySaleStock(sale); added++;
+      });
+      if (added) { settingsData.pairCatalogSig = ''; notify(`${added} jualan dari HP kasir masuk.`); }
+      baseSave300();
+      if (added && ['Dashboard', 'Penjualan', 'HP Kasir'].includes(activeModule)) showWorkspace(activeModule);
+      return res;
+    } catch { return null; } finally { ownerBusy = false; }
+  }
+  setInterval(() => ownerSync(), 2 * 60000);
+  setTimeout(() => ownerSync(), 4000);
+
+  function renderHpKasir() {
+    const devs = settingsData.pairDevices || [], limit = settingsData.pairLimit || ({ Pemula: 1, Basic: 2, Pro: 4 }[planNow().tier] || 1);
+    content.innerHTML = `${panelTitle('HP Kasir', 'nekoHistoryBack()')}
+      <div class="sb-note"><span class="sb-ic">${nekoIcon('users')}</span><p>${devs.length + 1} dari ${limit} HP dipakai<small>Termasuk HP pemilik. Pemula 1 HP, Basic 2 HP, Pro 4 HP.</small></p></div>
+      ${!signupKey() ? '<p class="sb-muted">Akun belum tercatat di server. Sambungkan internet, lalu buka halaman ini lagi.</p>' : ''}
+      <div class="stock-panel"><h3>Sambungkan HP kasir baru</h3>
+        <form class="themed-form" id="pair-form"><label>Nama kasir<input name="name" required maxlength="30" placeholder="Contoh: Rina"></label><button class="gradient-button" type="submit">Buat kode sambung</button></form>
+        <div id="pair-code"></div></div>
+      <div class="stock-panel"><h3>HP yang tersambung</h3>${devs.map(d => `<div class="detail-line"><span>${esc(d.name || 'Kasir')}<small>Tersambung ${esc(String(d.created).slice(0, 10))} · sinkron ${esc(String(d.last_seen || '-').slice(0, 16).replace('T', ' '))}</small></span><button type="button" class="edit-chip del" data-unpair="${d.id}">Keluarkan</button></div>`).join('') || '<p class="sb-muted">Belum ada HP kasir.</p>'}
+        <button type="button" class="sb-undo" id="pair-refresh">${nekoIcon('download')} Ambil jualan dari HP kasir sekarang</button></div>
+      <p class="sb-muted">HP kasir hanya bisa jualan dan melihat catatan. Jualannya masuk ke HP ini otomatis setiap beberapa menit saat ada internet.</p>`;
+    document.getElementById('pair-form').onsubmit = async e => {
+      e.preventDefault();
+      if (blockWrite()) return;
+      const [code, res] = await cloudCall('POST', '/api/pair/new', { phone: settingsData.account.phone, key: signupKey(), name: strip(e.currentTarget.name.value.trim()) }, '').catch(() => [0, {}]);
+      const box = document.getElementById('pair-code');
+      if (code !== 200) { if (res.limit) planUpsell(res.limit >= 2 ? 'Pro' : 'Basic', 'HP kasir tambahan'); else notify(res.error || 'Belum bisa terhubung ke server.'); return; }
+      box.innerHTML = `<div class="nk-pair"><small>Kode sambung</small><b>${res.code.replace(/(\d{3})(\d{3})/, '$1 $2')}</b><span>Berlaku sampai ${new Date(res.expires).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} · sekali pakai</span>
+        <ol><li>Pasang NEKO POS di HP kasir.</li><li>Pilih <b>Daftar</b>, lalu <b>Sambungkan HP ini ke toko</b>.</li><li>Masukkan kode ini dan buat PIN kasir.</li></ol></div>`;
+      settingsData.pairDevices = settingsData.pairDevices || [];
+      setTimeout(() => ownerSync(true).then(() => { if (activeModule === 'HP Kasir') renderHpKasir(); }), 60000);
+    };
+    content.querySelectorAll('[data-unpair]').forEach(b => b.onclick = async () => {
+      if (!confirm('Keluarkan HP ini? HP itu tidak bisa jualan lagi untuk toko ini.')) return;
+      await ownerSync(+b.dataset.unpair); renderHpKasir(); notify('HP dikeluarkan.');
+    });
+    document.getElementById('pair-refresh').onclick = async () => { const r = await ownerSync(true); notify(r ? 'Sudah diperbarui.' : 'Belum bisa terhubung ke server.'); renderHpKasir(); };
+  }
+  CUSTOM['HP Kasir'] = [() => { renderHpKasir(); ownerSync(true).then(r => { if (r && activeModule === 'HP Kasir') renderHpKasir(); }); }, 'settings'];
+  const baseFeatures330e = CUSTOM['Atur Fitur'][0];
+  CUSTOM['Atur Fitur'][0] = function () {
+    baseFeatures330e.apply(this, arguments);
+    const tiles = content.querySelector('.sb-tiles');
+    if (tiles && isOwner() && settingsData.account && !paired()) tiles.insertAdjacentHTML('beforeend', `<button type="button" onclick="showWorkspace('HP Kasir')">${nekoIcon('cart')}<span>HP kasir tambahan</span></button>`);
+  };
+
+  // ----- Sisi HP kasir -----
+  const applyCatalog = c => {
+    if (!c || !Array.isArray(c.products)) return;
+    products = c.products;
+    ['payments', 'categories', 'channels', 'tax', 'service'].forEach(k => { if (c[k] !== undefined) settingsData[k] = c[k]; });
+    if (c.features) ui().features = c.features;
+    if (c.brand) settingsData.profile.brand = c.brand;
+  };
+  const planFrom = p => p ? { plan: p.plan, cycle: p.cycle, until: p.until, trying: !!p.trying, base: p.base || null, tried: p.tried || [], checked: Date.now() } : settingsData.plan;
+  let kasirBusy = false;
+  async function kasirSync() {
+    const pr = paired();
+    if (!pr || !navigator.onLine || kasirBusy) return;
+    kasirBusy = true;
+    try {
+      const sent = new Set(settingsData.pairSent || []), pending = sales.filter(s => s.id && !sent.has(s.id) && !s.device).slice(0, 200);
+      const [code, res] = await cloudCall('POST', '/api/pair/sync', { token: pr.token, sales: pending, catalogAt: pr.catalogAt || '' }, '');
+      if (code === 401 && res.revoked) { pr.revoked = true; settingsData.plan = { plan: 'HP dikeluarkan', until: new Date(0).toISOString() }; baseSave300(); notify('HP ini sudah dikeluarkan pemilik toko.'); return; }
+      if (code !== 200) return;
+      (res.ids || []).forEach(id => sent.add(id));
+      settingsData.pairSent = [...sent].slice(-3000);
+      if (res.catalog) { applyCatalog(res.catalog); pr.catalogAt = res.catalogAt; }
+      settingsData.plan = planFrom(res.plan);
+      noteServerTime(res);
+      baseSave300();
+      if (res.catalog && activeModule === 'POS/Kasir' && !cart.length) showWorkspace('POS/Kasir');
+    } catch { /* offline: jualan tetap antre */ } finally { kasirBusy = false; }
+  }
+  setInterval(kasirSync, 60000);
+  setTimeout(kasirSync, 3000);
+  window.addEventListener('online', () => { kasirSync(); ownerSync(); });
+  // Jualan baru langsung dicoba kirim.
+  const baseStock330e = applySaleStock;
+  applySaleStock = function () { const r = baseStock330e.apply(this, arguments); if (paired()) setTimeout(kasirSync, 500); return r; };
+
+  function joinForm() {
+    openThemedModal('Sambungkan HP ini ke toko', `<form class="themed-form" id="join-form">
+      <p class="sb-muted">Minta pemilik toko membuka Atur Fitur → HP kasir tambahan → Buat kode sambung.</p>
+      <label>Kode sambung (6 angka)<input name="code" required inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="123 456"></label>
+      <div class="form-two"><label>PIN kasir baru<input name="pin" required type="password" inputmode="numeric" minlength="6" maxlength="6" pattern="\\d{6}"></label><label>Ulangi PIN<input name="pin2" required type="password" inputmode="numeric" minlength="6" maxlength="6" pattern="\\d{6}"></label></div>
+      <button class="gradient-button" type="submit">Sambungkan</button>
+      ${settingsData.account ? '<p class="sb-muted">Data di HP ini akan diganti dengan data toko. Cadangkan dulu kalau masih perlu.</p>' : ''}</form>`);
+    document.getElementById('join-form').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      if (f.pin.value !== f.pin2.value) { notify('PIN tidak sama.'); return; }
+      if (settingsData.account && !confirm('Ganti semua data di HP ini dengan data toko?')) return;
+      const [code, res] = await cloudCall('POST', '/api/pair/join', { code: f.code.value, device: window.nekoDeviceId() }, '').catch(() => [0, {}]);
+      if (code !== 200) { notify(res.error || 'Belum bisa terhubung ke server. Cek internet.'); return; }
+      const random = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16)).join('');
+      sales = []; purchases = []; expenses = []; openBills = []; receivables = []; activityLog = []; cart = []; products = [];
+      settingsData.account = { phone: res.phone, createdAt: new Date().toISOString(), paired: true };
+      settingsData.authPins = { Owner: hashSecret(random) };
+      settingsData.employees = [{ name: res.name || 'Kasir', role: 'Kasir', pin: hashSecret(f.pin.value), active: true }];
+      settingsData.recovery = { saved: true };
+      settingsData.consent = { ...(settingsData.consent || {}), privacy: 3, cloudAsked: true };
+      settingsData.paired = { token: res.token, phone: res.phone, name: res.name, brand: res.brand, catalogAt: res.catalogAt };
+      settingsData.pairSent = [];
+      settingsData.profile.brand = res.brand || settingsData.profile.brand;
+      applyCatalog(res.catalog);
+      settingsData.plan = planFrom(res.plan);
+      saveNekoData(); closeModal();
+      go('login');
+      const ph = document.getElementById('login-phone'); if (ph) ph.value = '0' + String(res.phone).slice(2);
+      notify('HP tersambung. Masuk dengan nomor HP toko dan PIN kasir tadi.');
+    };
+  }
+  window.nekoJoinStore = joinForm;
+  ['register', 'login'].forEach(id => {
+    const s = document.getElementById(id);
+    if (s && !s.querySelector('.nk-join')) s.insertAdjacentHTML('beforeend', `<button type="button" class="nk-join" onclick="nekoJoinStore()">${nekoIcon('cart')}Sambungkan HP ini ke toko (HP kasir)</button>`);
+  });
 })();
