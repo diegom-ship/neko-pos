@@ -746,3 +746,26 @@ button.sb-trial{cursor:pointer}
 .sb-plan button{width:100%}
 .sb-plan-tag{position:absolute;top:-10px;right:12px;background:#ffd84d;border:2px solid #171a29;border-radius:8px;padding:1px 8px;font:800 10px 'Plus Jakarta Sans',sans-serif}
 .sb-privacy h2{font-size:15px;margin:14px 0 4px}.sb-privacy ul{padding-left:18px;margin:0 0 8px}.sb-privacy li{font-size:14px;line-height:1.5;margin-bottom:6px}
+/* ===== 3.2.0 Bagian 4 ===== */
+.field-help{display:block;margin-top:4px;font-size:12px;font-weight:500;line-height:1.4;color:#6b6f80}
+.product-row,.menu-product{border:2.5px solid #171a29!important;border-radius:16px!important;box-shadow:0 4px 0 #171a29!important;background:#fff!important}
+.product-row{padding:12px!important;margin-bottom:12px!important}
+.product-row h3,.menu-product h3{font-weight:800!important;color:#171a29}
+.product-row .price-col b{color:#5130e0}
+body.simple #pos-channels{display:none!important}
+.sb-ojol{display:flex;align-items:center;gap:8px;width:100%;margin:8px 0;padding:10px 14px;border:2px dashed #171a29;border-radius:14px;background:#fff;font:700 14px 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.sb-ojol.on{border-style:solid;background:#e6f7ee;color:#1a7f37}
+.edit-chip{display:inline-flex;align-items:center;gap:6px;margin:6px 0 10px}
+.record-card[role=button]{cursor:pointer}
+/* ===== 3.2.0 Bagian 2: laporan ===== */
+.report-tabs{display:none!important}
+.rpt-periods{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.rpt-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.rpt-card{background:#fff;border:2.5px solid #171a29;border-radius:16px;box-shadow:0 3px 0 #171a29;padding:10px 12px}
+.rpt-card small{display:block;color:#5b5f73;font-weight:600;font-size:12px}
+.rpt-card b{font-size:18px;font-weight:800;color:#171a29}
+.rpt-table-wrap{overflow-x:auto;background:#fff;border:2px solid #171a29;border-radius:14px;margin-bottom:14px}
+.rpt-table{width:100%;border-collapse:collapse;font-size:13px}
+.rpt-table th{background:#171a29;color:#fff;text-align:left;padding:8px 10px;white-space:nowrap}
+.rpt-table td{padding:8px 10px;border-top:1px solid #e6e3ee;white-space:nowrap}
+.rpt-table td.num{text-align:right;font-weight:700}

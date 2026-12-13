@@ -143,7 +143,7 @@
 
   function renderBeranda() {
     const list = sales.filter(s => s.status !== 'Void' && saleDay(s) === today());
-    const omzet = list.reduce((a, s) => a + Math.max(0, (+s.total || 0) - (+s.returned || 0)), 0);
+    const omzet = list.reduce((a, s) => a + saleNet(s), 0);
     const modal = list.reduce((a, s) => a + (+s.costTotal || 0), 0);
     const keluar = expenses.filter(x => dateISO(x.date) === today()).reduce((a, x) => a + (+x.amount || 0), 0);
     const untung = omzet - modal - keluar;
@@ -316,9 +316,11 @@
   const isOjol = () => feat('ojol') && /gofood|grab|shopee|ojol|gojek/i.test(posChannel || '');
   function reprice() {
     cart.forEach(line => {
+      const big = bigBase(line);
+      if (big) { line.price = Math.round(basePrice(big.p, line.qty * big.factor) * big.factor); return; }
       const e = ecerBase(line), p = e ? null : productOf(line);
       if (!e && !p) return;
-      let price = e ? e.ecer.price : (p.grosir && feat('grosir') && line.qty >= p.grosir.min ? p.grosir.price : p.price);
+      let price = e ? e.ecer.price : basePrice(p, line.qty);
       if (line.amount) { line.price = Math.round(line.amount / line.qty); return; } // "seharga Rp": total harus pas
       price += +line.extra || 0;
       if (isOjol()) price = Math.ceil(price * (1 + (ui().ojolPct ?? 20) / 100) / 500) * 500;
@@ -326,7 +328,8 @@
     });
   }
   const basePosTotal = posTotal;
-  posTotal = function () { return Math.round(basePosTotal.apply(this, arguments)); };
+  // Total keranjang selalu memakai harga terbaru (grosir, promo, ojol), bukan harga saat barang pertama masuk.
+  posTotal = function (lines) { if (!lines || lines === cart) reprice(); return Math.round(basePosTotal.apply(this, arguments)); };
 
   function pushLine(p, line) {
     const used = cart.filter(x => x.name === p.name || x.name === p.name + ECER).reduce((a, x) => a + (x.name.endsWith(ECER) ? x.qty / p.ecer.isi : x.qty), 0);
@@ -660,7 +663,7 @@
   function renderMalam() {
     const u = ui(), since = Math.max(u.lastClose || 0, Date.now() - 24 * 3600000);
     const list = sales.filter(s => s.status !== 'Void' && (s.timestamp || 0) >= since);
-    const omzet = list.reduce((a, s) => a + (+s.total || 0), 0), modal = list.reduce((a, s) => a + (+s.costTotal || 0), 0);
+    const omzet = list.reduce((a, s) => a + saleNet(s), 0), modal = list.reduce((a, s) => a + (+s.costTotal || 0), 0);
     const cash = list.filter(s => s.payment === 'Tunai').reduce((a, s) => a + (+s.total || 0), 0);
     const hhmm = ts => new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     const range = list.length ? `${hhmm(Math.min(...list.map(s => s.timestamp)))}–${hhmm(Math.max(...list.map(s => s.timestamp)))}` : '';
@@ -888,7 +891,7 @@
   // Nomor WA admin utama (nomor kedua tercantum di Kebijakan Privasi). Kosong = pengguna memilih kontak sendiri di WA.
   const ADMIN_WA = '6289507844123';
   const wa = (text, to = '') => window.open(`https://wa.me/${to}?text=${encodeURIComponent(text)}`);
-  const isOwner = () => !activeSession || !activeSession.role || activeSession.role === 'Owner';
+  const isOwner = () => !!activeSession && activeSession.role === 'Owner';
   const appVersion = () => { const t = document.body.innerHTML; return `${(t.match(/Versi:<\/strong>\s*([\d.]+)/) || [])[1] || '?'} (build ${(t.match(/Build:<\/strong>\s*(\d+)/) || [])[1] || '?'})`; };
   const sumBy = (list, f) => list.reduce((a, x) => a + (+f(x) || 0), 0);
   const monthISO = () => today().slice(0, 7);
@@ -909,6 +912,8 @@
   function showRecovery() {
     const r = recovery();
     if (!r) return;
+    // Kode tersimpan sebagai hash, jadi tidak bisa ditampilkan lagi: buat kode baru (kode lama tidak berlaku).
+    if (!r.code) { r.code = newCode(); r.saved = false; delete r.codeHash; }
     saveNekoData();
     openThemedModal('Kode pemulihan PIN', `<div class="themed-form">
       <p class="sb-muted">Kalau lupa PIN, kode ini dipakai untuk membuat PIN baru. Simpan baik-baik, jangan beri tahu orang lain.</p>
@@ -946,7 +951,7 @@
       e.preventDefault();
       const f = new FormData(e.currentTarget), clean = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       const pin = String(f.get('pin')), pin2 = String(f.get('pin2'));
-      if (clean(f.get('code')) !== clean(r.code)) {
+      if (!recoveryMatches(r, f.get('code'))) {
         r.fails = (r.fails || 0) + 1;
         if (r.fails >= 5) { r.fails = 0; r.lockUntil = Date.now() + 10 * 60000; saveNekoData(); closeModal(); notify('Kode salah 5 kali. Coba lagi 10 menit lagi.'); return; }
         saveNekoData(); notify(`Kode pemulihan salah. Sisa ${5 - r.fails} kali coba.`); return;
@@ -955,6 +960,7 @@
       if (/^(\d)\1{5}$/.test(pin) || pin === '123456') { notify('PIN terlalu mudah ditebak. Pakai angka lain.'); return; }
       if (pin !== pin2) { notify('Ulangi PIN belum sama.'); return; }
       settingsData.authPins = { ...(settingsData.authPins || {}), Owner: pin };
+      window.nekoOwnerPin = pin;
       r.fails = 0; r.lockUntil = 0;
       saveNekoData(); closeModal();
       notify('PIN baru tersimpan. Silakan masuk.');
@@ -1005,12 +1011,13 @@
     document.getElementById('rs-go').onclick = () => {
       const file = document.getElementById('rs-file').files[0];
       if (!file) { notify('Pilih file cadangan dulu.'); return; }
+      if (file.size > 8 * 1024 * 1024) { notify('File terlalu besar untuk cadangan NEKO POS (maks. 8 MB).'); return; }
       const reader = new FileReader();
       reader.onload = () => {
         let b;
         try { b = JSON.parse(reader.result); } catch (e) { b = null; }
         const d = b && b.data;
-        if (!d || !Array.isArray(d.products) || !d.settingsData || typeof d.settingsData !== 'object') { notify('File ini bukan cadangan NEKO POS.'); return; }
+        if (!validBackupData(d)) { notify('File ini bukan cadangan NEKO POS.'); return; }
         const when = b.createdAt ? new Date(b.createdAt).toLocaleString('id-ID') : 'tanggal tidak diketahui';
         if (!confirm(`Pulihkan cadangan "${d.settingsData.profile?.brand || 'tanpa nama'}" (${when})?\n${(d.sales || []).length} jualan, ${d.products.length} barang.\n\nCatatan di HP ini sekarang akan diganti.`)) return;
         localStorage.setItem('neko-pos-demo-v2', JSON.stringify(d));
@@ -1113,7 +1120,7 @@
   // ----- Ringkasan harian lewat WA -----
   function dailySummary() {
     const d = today(), list = sales.filter(s => s.status !== 'Void' && saleDay(s) === d);
-    const omzet = sumBy(list, s => Math.max(0, (+s.total || 0) - (+s.returned || 0))), modal = sumBy(list, s => s.costTotal);
+    const omzet = sumBy(list, s => saleNet(s)), modal = sumBy(list, s => s.costTotal);
     const keluar = sumBy(expenses.filter(x => dateISO(x.date) === d), x => x.amount);
     const counts = {};
     list.forEach(s => (s.items || []).forEach(it => counts[it[0]] = (counts[it[0]] || 0) + (+it[1] || 0)));
@@ -1134,7 +1141,7 @@
     if (!isSimple()) return;
     const d = today(), dp = dapurOn(d), month = dapurMonth();
     const mList = sales.filter(s => s.status !== 'Void' && (saleDay(s) || '').startsWith(monthISO()));
-    const mUntung = sumBy(mList, s => Math.max(0, (+s.total || 0) - (+s.returned || 0)) - (+s.costTotal || 0)) - sumBy(expenses.filter(x => (dateISO(x.date) || '').startsWith(monthISO())), x => x.amount);
+    const mUntung = sumBy(mList, s => saleNet(s) - (+s.costTotal || 0)) - sumBy(expenses.filter(x => (dateISO(x.date) || '').startsWith(monthISO())), x => x.amount);
     const hero = content.querySelector('.sb-hero');
     if (hero) hero.insertAdjacentHTML('afterend', `<div class="sb-dapur"><span>${nekoIcon('home')}Uang dapur hari ini <b>${rupiah(dp)}</b></span><button type="button" class="sb-chip" onclick="dapurForm()">Ambil</button></div>`);
     const h = content.querySelector('.sb-h');
@@ -1212,9 +1219,11 @@
     if (!cloudOn() || syncing || !navigator.onLine) return;
     syncing = true;
     try {
-      const acc = settingsData.account, pin = String((settingsData.authPins || {}).Owner || '');
+      // PIN di HP sudah di-hash; PIN asli hanya diketahui sesaat setelah pemilik mengetiknya (daftar/masuk/konfirmasi).
+      const acc = settingsData.account, stored = String((settingsData.authPins || {}).Owner || ''), pin = window.nekoOwnerPin || (isPinHash(stored) ? '' : stored);
+      if (!myToken() && !pin) throw new Error('Masukkan PIN pemilik sekali untuk menyambungkan cadangan online (Atur Fitur → Cadangan online).');
       if (!myToken()) {
-        const [code, res] = await cloudCall('POST', '/api/register', { phone: acc.phone, pin, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion() }, '');
+        const [code, res] = await cloudCall('POST', '/api/register', { phone: acc.phone, pin, device: deviceName(), brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion() }, '');
         if (code === 409) { settingsData.consent.cloud = false; saveNekoData(); notify('Nomor ini sudah punya cadangan online dengan PIN lain. Keluar lalu masuk dengan PIN itu.'); return; }
         if (code !== 200) throw new Error(res.error || `Server menolak pendaftaran (kode ${code}).`);
         setCloud({ phone: acc.phone, token: res.token, pinSig: await sha(pin) });
@@ -1252,15 +1261,15 @@
   async function cloudLogin(e) {
     const phone = normalizePhone(document.getElementById('login-phone').value), pin = document.getElementById('login-pin').value;
     const acc = settingsData.account, local = acc && acc.phone === phone;
-    if (local && pin === String((settingsData.authPins || {}).Owner)) return;   // PIN lokal benar: cara lama
-    if (local && (settingsData.employees || []).some(x => x.pin && String(x.pin) === pin)) return;
-    if (local && settingsData.authPins?.Kasir && pin === String(settingsData.authPins.Kasir)) return;
+    if (local && secretMatches(pin, (settingsData.authPins || {}).Owner)) return;   // PIN lokal benar: cara lama
+    if (local && settingsData.authPins?.Kasir && secretMatches(pin, settingsData.authPins.Kasir)) return;
+    if (local && (settingsData.employees || []).some(x => x.pin && secretMatches(pin, x.pin))) return;
     if (!phone || !/^\d{6}$/.test(pin)) return;
     if (!local && acc && !confirm(`HP ini berisi catatan "${settingsData.profile.brand}". Masuk akun lain akan mengganti catatan itu. Lanjut?`)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     e.preventDefault(); e.stopImmediatePropagation();
     notify('Mengecek ke server…');
     let code, res;
-    try { [code, res] = await cloudCall('POST', '/api/login', { phone, pin }, ''); } catch (err) { notify(local ? 'PIN salah. Coba lagi.' : 'Tidak bisa menghubungi server. Cek internet, lalu coba lagi.'); return; }
+    try { [code, res] = await cloudCall('POST', '/api/login', { phone, pin, device: deviceName() }, ''); } catch (err) { notify(local ? 'PIN salah. Coba lagi.' : 'Tidak bisa menghubungi server. Cek internet, lalu coba lagi.'); return; }
     if (code !== 200) { notify(res.error || 'PIN salah.'); return; }
     setCloud({ phone, token: res.token, pinSig: await sha(pin) });
     if (local) {
@@ -1305,7 +1314,7 @@
       <p class="sb-muted"><button type="button" class="text-link" onclick="openPrivacy()">Baca Kebijakan Privasi</button></p></div>`);
     const consent = settingsData.consent = settingsData.consent || {};
     consent.cloudAsked = true;
-    document.getElementById('cl-yes').onclick = () => { consent.cloud = true; consent.cloudAt = new Date().toISOString(); baseSave300(); closeModal(); notify('Cadangan online aktif.'); syncNow().then(() => { const s = cloudState(); notify(s.lastError && (s.lastErrorAt || 0) > (s.lastBackup || 0) ? 'Belum tersambung: ' + s.lastError : 'Cadangan online tersimpan.'); }); };
+    document.getElementById('cl-yes').onclick = () => { if (!window.nekoOwnerPin && !myToken()) { askOwnerPin('Konfirmasi PIN', () => cloudForm(first)); return; } consent.cloud = true; consent.cloudAt = new Date().toISOString(); baseSave300(); closeModal(); notify('Cadangan online aktif.'); syncNow().then(() => { const s = cloudState(); notify(s.lastError && (s.lastErrorAt || 0) > (s.lastBackup || 0) ? 'Belum tersambung: ' + s.lastError : 'Cadangan online tersimpan.'); }); };
     document.getElementById('cl-no').onclick = () => { if (on) { consent.cloud = false; notify('Cadangan online dimatikan. Data lama di server tetap ada sampai kamu hapus.'); } baseSave300(); closeModal(); };
     const del = document.getElementById('cl-del');
     if (del) del.onclick = async () => {
@@ -1402,7 +1411,16 @@
   // ===================== 3.0.3: masa coba gratis =====================
   // shortcut: masa coba hanya pengingat, fitur tidak dikunci karena belum ada cara bayar; kunci setelah harga diputuskan dari hasil riset.
   const TRIAL_DAYS = 30;
-  const trialDay = () => { const c = settingsData.account && Date.parse(settingsData.account.createdAt); return c ? Math.floor((Date.now() - c) / 86400000) + 1 : 0; };
+  // Hari masa coba memakai jam server (selisih terakhir yang diketahui) dan tanggal daftar di server, jadi tidak bisa diakali dengan mengubah jam HP. Offline: pakai selisih terakhir.
+  const deviceName = () => ((navigator.userAgent.match(/\(([^)]*Android[^)]*)\)/) || [])[1] || navigator.platform || "").replace(/; wv/, "").slice(0, 80);
+  const serverNow = () => Date.now() + (+localStorage.getItem('neko-time-offset') || 0);
+  function noteServerTime(res) {
+    const t = Date.parse(res && res.now);
+    if (t) localStorage.setItem('neko-time-offset', String(t - Date.now()));
+    const a = settingsData.account;
+    if (a && res && res.created && a.serverCreated !== res.created) { a.serverCreated = res.created; baseSave300(); }
+  }
+  const trialDay = () => { const a = settingsData.account, c = a && Math.min(Date.parse(a.createdAt) || Infinity, Date.parse(a.serverCreated) || Infinity); return c && c !== Infinity ? Math.floor((serverNow() - c) / 86400000) + 1 : 0; };
   const trialLeft = () => TRIAL_DAYS - trialDay() + 1;
   const chatAdmin = () => wa(`Halo admin NEKO POS, masa coba gratis saya ${trialLeft() > 0 ? `tinggal ${trialLeft()} hari` : 'sudah selesai'}. Saya mau lanjut pakai.\nUsaha: ${settingsData.profile.brand}`, ADMIN_WA);
   window.chatAdminTrial = chatAdmin;
@@ -1440,6 +1458,7 @@
       if (code === 403) { settingsData.signup = { for: acc.createdAt, needCode: !!res.needCode, blocked: !!res.blocked }; baseSave300(); return; }
       if (code !== 200) return;
       if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
+      noteServerTime(res);
       settingsData.signup = { for: acc.createdAt, at: Date.now() };
       baseSave300();
     } catch (e) { /* offline atau server mati: dicoba lagi saat aplikasi dibuka / internet kembali */ } finally { signingUp = false; }
@@ -1480,11 +1499,11 @@
     setTimeout(() => f.pin.focus(), 50);
     f.onsubmit = e => {
       e.preventDefault();
-      if (f.pin.value !== String((settingsData.authPins || {}).Owner)) {
+      if (!secretMatches(f.pin.value, (settingsData.authPins || {}).Owner)) {
         if (++pinFails >= 5) { pinFails = 0; pinLockUntil = Date.now() + 5 * 60000; closeModal(); notify('PIN salah 5 kali. Coba lagi 5 menit lagi.'); return; }
         notify(`PIN salah. Sisa ${5 - pinFails} kali coba.`); f.pin.value = ''; return;
       }
-      pinFails = 0; closeModal(); done();
+      pinFails = 0; window.nekoOwnerPin = f.pin.value; closeModal(); done();
     };
   }
   const showRecoverySafe = () => { if (!settingsData.account) { notify('Belum ada akun di HP ini.'); return; } askOwnerPin('Kode pemulihan PIN', showRecovery); };
@@ -1519,7 +1538,7 @@
   // Admin bisa mewajibkan kode aktivasi (panel admin). Kode diperiksa server sebelum akun dibuat di HP.
   const activationCached = () => localStorage.getItem('neko-activation') === '1';
   async function refreshActivation() {
-    try { const [code, res] = await cloudCall('GET', '/api/config', null, ''); if (code === 200) localStorage.setItem('neko-activation', res.activation ? '1' : '0'); } catch (e) { /* offline: pakai status terakhir */ }
+    try { const [code, res] = await cloudCall('GET', '/api/config', null, ''); if (code === 200) { localStorage.setItem('neko-activation', res.activation ? '1' : '0'); noteServerTime(res); } } catch (e) { /* offline: pakai status terakhir */ }
     const need = activationCached();
     ['reg-code', 'reg-code-label'].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = !need; });
   }
@@ -1569,6 +1588,7 @@
         const [code, res] = await cloudCall('POST', '/api/signup', { phone: acc.phone, brand: settingsData.profile.brand, type: settingsData.profile.businessType, regSeconds: acc.regSeconds, appVersion: appVersion(), code: e.target.code.value }, '');
         if (code !== 200) { notify(res.error || 'Kode tidak bisa diperiksa.'); return; }
         if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
+        noteServerTime(res);
         settingsData.signup = { for: acc.createdAt, at: Date.now() }; baseSave300(); closeModal(); notify('Akun sudah aktif. Terima kasih!');
         if (activeModule === 'Dashboard') showWorkspace('Dashboard');
       } catch (err) { notify('Butuh internet dan server NEKO POS yang menyala. Coba lagi sebentar.'); }
@@ -1582,5 +1602,530 @@
     if (!isSimple() || !h || !s) return;
     if (s.blocked) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun diblokir admin<small>Catatan di HP tetap bisa dipakai, tapi layanan online dihentikan. Hubungi admin.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`);
     else if (s.needCode) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun belum diaktivasi<small>Masukkan kode aktivasi dari admin NEKO POS.</small></p><button type="button" class="sb-chip" onclick="activationForm()">Aktivasi</button></div>`);
+  };
+  // ===================== 3.2.0 Bagian 4: form & tampilan =====================
+  // ----- Kolom uang bertitik ribuan saat diketik (18000 -> 18.000); kode tetap membaca angka polos -----
+  const valueDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const NOT_MONEY = /%|persen|stok|stock|qty|minimal|isi satuan|berat|gram|pin\b|kode/i;
+  const IS_MONEY = /harga|modal|hpp|nominal|\(rp\)|\brp\b|bayar|uang|biaya|target|setor|price|cost|amount|paid|awal|hitung|retail|wholesale|grosir|eceran/i;
+  const toRaw = v => {
+    if (typeof v === 'number') return isFinite(v) ? String(Math.round(v)) : '';
+    const s = String(v ?? '').trim();
+    if (/^\d{1,3}(\.\d{3})+$/.test(s)) return s.replace(/\./g, '');
+    if (/^-?\d+([.,]\d+)?$/.test(s)) return String(Math.round(parseFloat(s.replace(',', '.'))));
+    return s.replace(/\D/g, '');
+  };
+  const withDots = raw => raw ? String(raw).replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+  const isMoneyInput = el => {
+    if (el.type !== 'number' || el.dataset.money || el.id === 'w-val') return false;
+    const step = el.getAttribute('step');
+    if (step && step !== '1') return false;
+    const text = `${el.closest('label')?.textContent || ''} ${el.name || ''} ${el.id || ''} ${el.placeholder || ''}`;
+    return !NOT_MONEY.test(text) && IS_MONEY.test(text);
+  };
+  function moneyify(el) {
+    const raw = toRaw(valueDesc.get.call(el));
+    el.dataset.money = '1';
+    el.type = 'text';
+    el.inputMode = 'numeric';
+    el.autocomplete = 'off';
+    Object.defineProperty(el, 'value', { configurable: true, get() { return valueDesc.get.call(this).replace(/\./g, ''); }, set(v) { valueDesc.set.call(this, withDots(toRaw(v))); } });
+    valueDesc.set.call(el, withDots(raw));
+  }
+  const scanMoney = root => root.querySelectorAll && root.querySelectorAll('input[type="number"]').forEach(el => { if (isMoneyInput(el)) moneyify(el); });
+  // Dijalankan sebelum oninput bawaan form, jadi handler lama langsung menerima angka polos lewat .value.
+  document.addEventListener('input', e => {
+    const el = e.target;
+    if (!el.dataset || !el.dataset.money) return;
+    const before = valueDesc.get.call(el), caret = el.selectionStart || 0;
+    const digitsBefore = before.slice(0, caret).replace(/\D/g, '').length;
+    const next = withDots(before.replace(/\D/g, '').replace(/^0+(?=\d)/, ''));
+    valueDesc.set.call(el, next);
+    let pos = 0, seen = 0;
+    while (pos < next.length && seen < digitsBefore) { if (/\d/.test(next[pos])) seen++; pos++; }
+    try { el.setSelectionRange(pos, pos); } catch (err) { /* beberapa keyboard tidak mendukung */ }
+  }, true);
+  // FormData membaca isi kolom apa adanya (dengan titik); kolom uang diganti angka polos.
+  const BaseFormData = window.FormData;
+  window.FormData = function (form, ...rest) {
+    const fd = new BaseFormData(form, ...rest);
+    if (form && form.querySelectorAll) form.querySelectorAll('[data-money][name]').forEach(el => fd.set(el.name, el.value));
+    return fd;
+  };
+  window.FormData.prototype = BaseFormData.prototype;
+
+  // ----- Keterangan fungsi di bawah kolom form -----
+  const HELP = [
+    [/^Nama Produk/i, 'Nama yang tampil di kasir dan di struk.'],
+    [/^Jenis Produk/i, 'Produk Jadi = dijual ke pembeli. Bahan Baku = bahan untuk resep, tidak tampil di kasir.'],
+    [/^Harga Jual/i, 'Harga yang dibayar pembeli untuk 1 satuan.'],
+    [/^Modal \/ HPP/i, 'Harga beli atau biaya membuat 1 barang. Dipakai untuk menghitung untung.'],
+    [/^Stok Awal$|^Stok$/i, 'Jumlah barang yang ada sekarang. Berkurang otomatis setiap terjual.'],
+    [/^Satuan$/i, 'Cara barang dihitung: pcs, kg, porsi, botol, bungkus.'],
+    [/^Kategori$/i, 'Kelompok, supaya mudah dicari dan dibaca di laporan.'],
+    [/^Foto Produk/i, 'Boleh dikosongkan. Foto memudahkan mencari barang di kasir.'],
+    [/^Nama item/i, 'Nama biaya, misalnya: Gas LPG, listrik, plastik.'],
+    [/^Nominal/i, 'Besar uang yang dikeluarkan.'],
+    [/^Penerima \/ Vendor/i, 'Kepada siapa uang dibayarkan. Boleh dikosongkan.'],
+    [/^Metode Pembayaran/i, 'Cara membayar: tunai, transfer, atau QRIS.'],
+    [/^Tanggal$/i, 'Tanggal transaksi ini terjadi.'],
+    [/^Catatan$/i, 'Keterangan tambahan. Boleh dikosongkan.'],
+    [/^Produk \/ Bahan/i, 'Barang yang dibeli dari supplier. Stoknya bertambah otomatis.'],
+    [/^Harga Satuan/i, 'Harga beli untuk 1 satuan.'],
+    [/^Jumlah \(Rp\)/i, 'Besar uang yang dicatat.'],
+    [/^No\. WA/i, 'Untuk menagih atau mengirim struk lewat WhatsApp.'],
+    [/^Nama penitip/i, 'Orang yang menitipkan barang di warungmu.'],
+    [/^Jumlah titip/i, 'Banyaknya barang yang dititipkan.'],
+    [/^Harga setor/i, 'Uang yang disetor ke penitip untuk setiap barang yang laku.'],
+    [/^Harga jual \/ pcs/i, 'Harga ke pembeli. Selisih dengan harga setor jadi untungmu.'],
+    [/^Modal awal kas/i, 'Uang di laci saat mulai jualan, untuk menghitung selisih saat tutup.'],
+    [/^Target harian/i, 'Penjualan yang ingin dicapai setiap hari.'],
+    [/^Target bulanan/i, 'Penjualan yang ingin dicapai dalam sebulan.'],
+    [/^Pajak \(%\)/i, 'Persen pajak yang ditambahkan ke total belanja. Isi 0 kalau tidak memungut pajak.'],
+    [/^Service charge/i, 'Persen biaya layanan yang ditambahkan ke total belanja. Isi 0 kalau tidak ada.'],
+    [/^Nama Member/i, 'Nama pelanggan langganan.'],
+    [/^Nomor HP/i, 'Nomor HP pelanggan untuk dihubungi.'],
+  ];
+  const labelText = l => [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+  function addHelp(root) {
+    if (!root.querySelectorAll) return;
+    root.querySelectorAll('label').forEach(l => {
+      if (l.dataset.help || !l.querySelector('input,select,textarea')) return;
+      l.dataset.help = '1';
+      const t = labelText(l), hit = HELP.find(([re]) => re.test(t));
+      if (hit) l.insertAdjacentHTML('beforeend', `<small class="field-help">${hit[1]}</small>`);
+    });
+  }
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType !== 1) return;
+    if (n.matches('input[type="number"]')) { if (isMoneyInput(n)) moneyify(n); } else scanMoney(n);
+    addHelp(n.matches('label') ? n.parentElement || n : n);
+  }))).observe(document.body, { childList: true, subtree: true });
+  scanMoney(document); addHelp(document);
+
+  // ----- Import produk dari CSV (Excel/Google Sheets: Simpan sebagai CSV) -----
+  const cleanText = s => String(s ?? '').replace(/[<>"`]/g, '').replace(/'/g, '’').trim();
+  function parseCSV(text) {
+    const first = text.split('\n')[0], d = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+      else if (c === '"') q = true;
+      else if (c === d) { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else if (c !== '\r') cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(x => String(x).trim()));
+  }
+  const numOf = v => { const s = String(v ?? '').trim(); if (/^\d{1,3}(\.\d{3})+$/.test(s)) return +s.replace(/\./g, ''); const n = parseFloat(s.replace(/[^\d,.-]/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+  window.importProducts = () => {
+    openThemedModal('Import produk', `<div class="themed-form">
+      <p class="sb-muted">Isi daftar barang di Excel atau Google Sheets dengan kolom <b>Nama, Harga Jual, Modal, Stok, Satuan, Kategori</b>, lalu simpan sebagai <b>CSV</b>. Barang yang namanya sudah ada akan diperbarui.</p>
+      <button type="button" class="soft-button" id="im-tpl">${nekoIcon('download')} Unduh contoh file</button>
+      <label>File CSV<input type="file" id="im-file" accept=".csv,text/csv"></label>
+      <div id="im-prev"></div></div>`);
+    document.getElementById('im-tpl').onclick = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['﻿Nama;Harga Jual;Modal;Stok;Satuan;Kategori\nBeras 5 kg;78000;65000;20;sak;Sembako\nMie instan goreng;3500;2900;40;bungkus;Makanan & Minuman\n'], { type: 'text/csv' }));
+      a.download = 'contoh-import-produk.csv'; a.click();
+    };
+    document.getElementById('im-file').onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) { notify('File terlalu besar (maks. 2 MB).'); return; }
+      const r = new FileReader();
+      r.onload = () => {
+        const rows = parseCSV(String(r.result).replace(/^﻿/, ''));
+        const head = (rows.shift() || []).map(h => String(h).toLowerCase().trim());
+        const col = re => head.findIndex(h => re.test(h));
+        const ci = { name: col(/^nama/), price: col(/harga( jual)?$|^harga jual/), cost: col(/modal|hpp/), stock: col(/stok|stock/), unit: col(/satuan|unit/), cat: col(/kategori|category/) };
+        if (ci.name < 0 || ci.price < 0) { notify('Kolom "Nama" dan "Harga Jual" wajib ada di baris pertama.'); return; }
+        const items = rows.slice(0, 2000).map(x => ({ name: cleanText(x[ci.name]).slice(0, 60), price: Math.round(numOf(x[ci.price])), cost: ci.cost >= 0 ? Math.round(numOf(x[ci.cost])) : 0, stock: ci.stock >= 0 ? numOf(x[ci.stock]) : 0, unit: ci.unit >= 0 ? cleanText(x[ci.unit]).slice(0, 15) || 'pcs' : 'pcs', category: ci.cat >= 0 ? cleanText(x[ci.cat]).slice(0, 40) || 'Lainnya' : 'Lainnya' })).filter(x => x.name && x.price >= 0);
+        if (!items.length) { notify('Tidak ada baris barang yang bisa dibaca.'); return; }
+        const has = n => products.find(p => p.name.toLowerCase() === n.toLowerCase());
+        const upd = items.filter(x => has(x.name)).length;
+        document.getElementById('im-prev').innerHTML = `<p><b>${items.length} barang</b> terbaca: ${items.length - upd} baru, ${upd} diperbarui.</p>
+          <div class="sb-pack">${items.slice(0, 5).map(x => `<div class="sb-pack-row"><p>${esc(x.name)}<small>${rupiah(x.price)} · modal ${rupiah(x.cost)} · stok ${x.stock} ${esc(x.unit)}</small></p></div>`).join('')}${items.length > 5 ? `<p class="sb-muted">…dan ${items.length - 5} lainnya</p>` : ''}</div>
+          <button type="button" class="gradient-button" id="im-save">Simpan ${items.length} barang</button>`;
+        document.getElementById('im-save').onclick = () => {
+          items.forEach(x => { const p = has(x.name); if (p) Object.assign(p, { price: x.price, cost: x.cost, stock: x.stock, unit: x.unit, category: x.category }); else products.push({ ...x, type: 'Produk Jadi', img: 'assets/logo.webp', minStock: 3 }); });
+          saveNekoData(); closeModal(); notify(`${items.length} barang tersimpan.`);
+          if (typeof renderProducts === 'function' && activeModule === 'Produk') showWorkspace('Produk');
+        };
+      };
+      r.readAsText(file);
+    };
+  };
+
+  // ----- Pilihan channel kasir: disembunyikan di Mode Simpel, harga ojol punya tombol sendiri -----
+  const basePOS320 = renderPOS;
+  renderPOS = function () {
+    if (isSimple() && /ojol/i.test(posChannel || '') && !feat('ojol')) posChannel = settingsData.channels[0];
+    basePOS320.apply(this, arguments);
+    const search = isSimple() && feat('ojol') && document.getElementById('pos-search');
+    if (search && !document.getElementById('ojol-toggle')) {
+      const on = /gofood|grab|shopee|ojol|gojek/i.test(posChannel || '');
+      search.insertAdjacentHTML('afterend', `<button type="button" class="sb-ojol${on ? ' on' : ''}" id="ojol-toggle">${nekoIcon('globe')}Harga ojol: <b>${on ? 'NYALA' : 'mati'}</b></button>`);
+      document.getElementById('ojol-toggle').onclick = () => { posChannel = on ? settingsData.channels[0] : 'Ojol'; renderPOS(); notify(on ? 'Harga normal.' : 'Harga ojol aktif untuk pesanan ini.'); };
+    }
+  };
+
+  // ----- Ketuk untuk mengedit: penjualan (pembeli, metode bayar, catatan), uang keluar, kasbon -----
+  window.editSale = i => {
+    const s = sales[i];
+    if (!s) return;
+    const locked = s.status === 'Void' || s.payment === 'Kasbon';
+    const pays = [...new Set([...(settingsData.payments || []), 'Lainnya', s.payment])];
+    openThemedModal('Ubah data penjualan', `<form class="themed-form" id="es-form">
+      <label>Nama pembeli<input name="buyer" maxlength="30" value="${esc(s.buyer || '')}"></label>
+      <label>Metode pembayaran<select name="payment" ${locked ? 'disabled' : ''}>${pays.map(p => `<option ${p === s.payment ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
+      ${locked ? '<p class="sb-muted">Metode bayar jualan kasbon/dibatalkan tidak bisa diubah.</p>' : ''}
+      <label>Catatan<input name="note" maxlength="80" value="${esc(s.note || '')}"></label>
+      <p class="sb-muted">Barang atau jumlah salah? Pakai <b>Batalkan jualan</b>, lalu catat ulang supaya stok dan untung tetap benar.</p>
+      <div class="modal-actions"><button type="button" class="soft-button" onclick="closeModal()">Batal</button><button class="gradient-button">Simpan</button></div></form>`);
+    document.getElementById('es-form').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      s.buyer = cleanText(f.get('buyer')).slice(0, 30);
+      if (!locked) s.payment = String(f.get('payment'));
+      s.note = cleanText(f.get('note')).slice(0, 80);
+      logActivity('Ubah penjualan', s.id);
+      saveNekoData(); closeModal(); notify('Data penjualan diperbarui.'); saleDetail(i);
+    };
+  };
+  const baseDetail320 = saleDetail;
+  saleDetail = function (i) {
+    baseDetail320.apply(this, arguments);
+    const s = sales[i];
+    if (!s) return;
+    if (s.note) content.querySelector('.card')?.insertAdjacentHTML('beforeend', `<div class="detail-line"><span>Catatan</span><b>${esc(s.note)}</b></div>`);
+    content.querySelector('h2')?.insertAdjacentHTML('afterend', `<button type="button" class="sb-chip edit-chip" onclick="editSale(${i})">${nekoIcon('edit')} Ubah data</button>`);
+  };
+  window.editExpense = id => {
+    const x = expenses.find(e => e.id === id);
+    if (!x) return;
+    openThemedModal('Ubah uang keluar', `<form class="themed-form" id="ee-form">
+      <label>Nama item<input name="name" maxlength="60" required value="${esc(x.name || '')}"></label>
+      <label>Kategori<input name="category" maxlength="40" value="${esc(x.category || '')}"></label>
+      <label>Nominal (Rp)<input name="amount" type="number" min="0" required value="${+x.amount || 0}"></label>
+      <label>Penerima / Vendor<input name="vendor" maxlength="60" value="${esc(x.vendor || '')}"></label>
+      <label>Tanggal<input name="date" type="date" value="${esc(dateISO(x.date) || '')}"></label>
+      <label>Catatan<input name="note" maxlength="80" value="${esc(x.note || '')}"></label>
+      <div class="modal-actions"><button type="button" class="soft-button" onclick="closeModal()">Batal</button><button class="gradient-button">Simpan</button></div></form>`);
+    document.getElementById('ee-form').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget), amount = Math.round(+f.get('amount') || 0);
+      if (amount <= 0) { notify('Nominal harus lebih dari 0.'); return; }
+      Object.assign(x, { name: cleanText(f.get('name')), category: cleanText(f.get('category')) || x.category, amount, vendor: cleanText(f.get('vendor')), note: cleanText(f.get('note')) });
+      if (f.get('date')) x.date = String(f.get('date'));
+      if (Array.isArray(x.items) && x.items.length === 1) x.items[0].amount = amount;
+      logActivity('Ubah pengeluaran', x.id);
+      saveNekoData(); closeModal(); notify('Uang keluar diperbarui.'); expenseDetail(id);
+    };
+  };
+  const baseExpDetail320 = expenseDetail;
+  expenseDetail = function (id) {
+    baseExpDetail320.apply(this, arguments);
+    content.querySelector('.stock-page-title')?.insertAdjacentHTML('afterend', `<button type="button" class="sb-chip edit-chip" onclick="editExpense('${esc(id)}')">${nekoIcon('edit')} Ubah data</button>`);
+  };
+  const baseKasbon320 = CUSTOM.Kasbon[0];
+  CUSTOM.Kasbon[0] = function () {
+    baseKasbon320.apply(this, arguments);
+    const people = kasbonPeople();
+    content.querySelectorAll('.sb-bon.kasbon .sb-bon-act').forEach((act, i) => {
+      const d = people[i];
+      if (!d) return;
+      act.insertAdjacentHTML('afterbegin', `<button type="button" class="sb-chip" data-kb-edit="${i}">Ubah</button>`);
+    });
+    content.querySelectorAll('[data-kb-edit]').forEach(b => b.onclick = () => {
+      const d = people[+b.dataset.kbEdit];
+      openThemedModal('Ubah data kasbon', `<form class="themed-form" id="ke-form"><label>Nama<input name="name" maxlength="40" required value="${esc(d.name)}"></label>
+        <label>No. WA (boleh kosong)<input name="phone" type="tel" inputmode="numeric" maxlength="15" value="${d.phone ? '0' + esc(d.phone.slice(2)) : ''}"></label>
+        <div class="modal-actions"><button type="button" class="soft-button" onclick="closeModal()">Batal</button><button class="gradient-button">Simpan</button></div></form>`);
+      document.getElementById('ke-form').onsubmit = e => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget), name = cleanText(f.get('name')), raw = String(f.get('phone') || '').trim(), phone = raw ? normalizePhone(raw) : '';
+        if (!name) return;
+        if (raw && !phone) { notify('Nomor WA belum benar. Contoh: 0812 3456 7890'); return; }
+        d.rows.forEach(ix => { receivables[ix].name = name; receivables[ix].phone = phone; });
+        logActivity('Ubah kasbon', name);
+        saveNekoData(); closeModal(); notify('Data kasbon diperbarui.'); CUSTOM.Kasbon[0]();
+      };
+    });
+  };
+  // ===================== 3.2.0 Bagian 2: laporan sungguhan =====================
+  // Menggantikan 22 laporan kerangka: 8 laporan yang dihitung dari transaksi asli, dengan filter periode dan CSV lengkap.
+  const RPT = ['Penjualan', 'Produk Terlaris', 'Metode Pembayaran', 'Penjualan per Channel', 'Untung-Rugi', 'Pengeluaran', 'Pajak & Service', 'Stok Barang'];
+  Object.keys(reportGroups).forEach(k => delete reportGroups[k]);
+  reportGroups.Dasar = RPT;
+  Object.assign(reportDescriptions, {
+    'Penjualan': 'Semua transaksi, total, dan rata-rata belanja',
+    'Produk Terlaris': 'Barang paling laku dan perkiraan untungnya',
+    'Metode Pembayaran': 'Tunai, QRIS, transfer, kasbon',
+    'Penjualan per Channel': 'Dari mana pesanan datang',
+    'Untung-Rugi': 'Penjualan − modal − pengeluaran = untung',
+    'Pengeluaran': 'Uang keluar per kategori',
+    'Pajak & Service': 'Pajak dan service charge yang terkumpul',
+    'Stok Barang': 'Sisa stok, nilai stok, dan barang menipis',
+  });
+  const PERIODS = ['Hari ini', 'Minggu ini', 'Bulan ini', 'Bulan lalu', 'Semua'];
+  let rptPeriod = 'Bulan ini';
+  const periodRange = p => {
+    const d = new Date(), t = localISO(d);
+    if (p === 'Hari ini') return [t, t];
+    if (p === 'Minggu ini') { const f = new Date(d); f.setDate(d.getDate() - 6); return [localISO(f), t]; }
+    if (p === 'Bulan ini') return [t.slice(0, 8) + '01', t];
+    if (p === 'Bulan lalu') return [localISO(new Date(d.getFullYear(), d.getMonth() - 1, 1)), localISO(new Date(d.getFullYear(), d.getMonth(), 0))];
+    return ['0000-00-00', '9999-12-31'];
+  };
+  const inRange = (day, [a, b]) => !!day && day >= a && day <= b;
+  const salesIn = r => sales.filter(s => s.status !== 'Void' && inRange(saleDay(s), r));
+  const expensesIn = r => expenses.filter(x => inRange(dateISO(x.date), r));
+  const saleGross = s => Math.max(0, (+s.total || 0) - (+s.returned || 0));
+  const costOf = s => (+s.costTotal || 0) * Math.max(0, 1 - (+s.returned || 0) / (+s.total || 1));
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
+  const groupBy = (list, key, val) => { const m = {}; list.forEach(x => { const k = key(x) || '-'; m[k] = m[k] || { n: 0, v: 0 }; m[k].n++; m[k].v += val(x); }); return Object.entries(m).sort((a, b) => b[1].v - a[1].v); };
+
+  function buildReport(name, r) {
+    const list = salesIn(r);
+    const total = list.reduce((a, s) => a + saleGross(s), 0);
+    switch (name) {
+      case 'Penjualan':
+        return { cards: [['Total penjualan', rupiah(total)], ['Transaksi', list.length], ['Rata-rata', rupiah(list.length ? Math.round(total / list.length) : 0)], ['Diskon diberikan', rupiah(list.reduce((a, s) => a + (+s.discount || 0), 0))]],
+          head: ['Tanggal', 'No. transaksi', 'Pembeli', 'Metode', 'Status', 'Total'],
+          rows: list.map(s => [s.date, s.id, s.buyer || s.member || '-', s.payment, s.status, saleGross(s)]) };
+      case 'Produk Terlaris': {
+        const m = {};
+        list.forEach(s => (s.items || []).forEach(it => {
+          const p = products.find(x => x.name === it[0]); m[it[0]] = m[it[0]] || { q: 0, v: 0, c: 0 };
+          m[it[0]].q += +it[1] || 0; m[it[0]].v += +it[2] || 0; m[it[0]].c += (p ? +p.cost || 0 : 0) * (+it[1] || 0);
+        }));
+        const rows = Object.entries(m).sort((a, b) => b[1].q - a[1].q);
+        return { cards: [['Jenis barang terjual', rows.length], ['Total terjual', rows.reduce((a, x) => a + x[1].q, 0)]],
+          head: ['Produk', 'Terjual', 'Penjualan', 'Perkiraan untung'], rows: rows.map(([n, x]) => [n, +x.q.toFixed(3), Math.round(x.v), Math.round(x.v - x.c)]) };
+      }
+      case 'Metode Pembayaran': {
+        const g = groupBy(list, s => s.payment, saleGross);
+        return { cards: g.slice(0, 4).map(([k, x]) => [k, rupiah(x.v)]), head: ['Metode', 'Transaksi', 'Total', 'Porsi'], rows: g.map(([k, x]) => [k, x.n, x.v, pct(x.v, total)]) };
+      }
+      case 'Penjualan per Channel': {
+        const g = groupBy(list, s => s.channel, saleGross);
+        return { cards: g.slice(0, 4).map(([k, x]) => [k, rupiah(x.v)]), head: ['Channel', 'Transaksi', 'Total', 'Porsi'], rows: g.map(([k, x]) => [k, x.n, x.v, pct(x.v, total)]) };
+      }
+      case 'Untung-Rugi': {
+        const net = list.reduce((a, s) => a + saleNet(s), 0), modal = Math.round(list.reduce((a, s) => a + costOf(s), 0)), keluar = expensesIn(r).reduce((a, x) => a + (+x.amount || 0), 0);
+        const tax = list.reduce((a, s) => a + (+s.tax || 0), 0), untung = net - modal - keluar;
+        const dapur = (settingsData.dapur || []).filter(x => inRange(x.date, r)).reduce((a, x) => a + (+x.amount || 0), 0);
+        return { cards: [['Untung bersih', rupiah(untung)], ['Penjualan bersih', rupiah(net)], ['Modal barang', rupiah(modal)], ['Pengeluaran', rupiah(keluar)]],
+          head: ['Pos', 'Jumlah'], rows: [['Penjualan bersih (tanpa pajak, setelah retur)', net], ['Modal barang terjual (HPP)', -modal], ['Laba kotor', net - modal], ['Pengeluaran', -keluar], ['Untung bersih', untung], ['Info: pajak terkumpul (untuk disetor)', tax], ['Info: uang diambil untuk dapur', dapur]] };
+      }
+      case 'Pengeluaran': {
+        const ex = expensesIn(r), sum = ex.reduce((a, x) => a + (+x.amount || 0), 0), g = groupBy(ex, x => x.category, x => +x.amount || 0);
+        return { cards: [['Total pengeluaran', rupiah(sum)], ...g.slice(0, 3).map(([k, x]) => [k, rupiah(x.v)])], head: ['Tanggal', 'Nama', 'Kategori', 'Nominal'],
+          rows: ex.map(x => [dateISO(x.date) || x.date, x.name, x.category, +x.amount || 0]) };
+      }
+      case 'Pajak & Service': {
+        const days = {};
+        list.forEach(s => { const d = saleDay(s); days[d] = days[d] || { n: 0, t: 0, sv: 0 }; days[d].n++; days[d].t += +s.tax || 0; days[d].sv += +s.service || 0; });
+        const tax = list.reduce((a, s) => a + (+s.tax || 0), 0), sv = list.reduce((a, s) => a + (+s.service || 0), 0);
+        return { cards: [['Pajak terkumpul', rupiah(tax)], ['Service charge', rupiah(sv)], ['Pajak sekarang', (+settingsData.tax || 0) + '%'], ['Service sekarang', (+settingsData.service || 0) + '%']],
+          head: ['Tanggal', 'Transaksi', 'Pajak', 'Service'], rows: Object.entries(days).sort().reverse().map(([d, x]) => [d, x.n, x.t, x.sv]),
+          note: +settingsData.tax || +settingsData.service ? '' : 'Pajak dan service charge sedang 0%. Atur di Pengaturan → Pajak & Service Charge.' };
+      }
+      case 'Stok Barang': {
+        const ps = products.filter(p => p.unit !== 'jasa'), nilai = ps.reduce((a, p) => a + (+p.stock || 0) * (+p.cost || 0), 0);
+        const status = p => (+p.stock || 0) <= 0 ? 'Habis' : (+p.stock || 0) <= (+p.minStock || 0) ? 'Menipis' : 'Aman';
+        return { cards: [['Jenis barang', ps.length], ['Nilai stok (modal)', rupiah(Math.round(nilai))], ['Menipis/habis', ps.filter(p => status(p) !== 'Aman').length]],
+          head: ['Produk', 'Stok', 'Satuan', 'Modal', 'Nilai stok', 'Status'], rows: ps.map(p => [p.name, +(+p.stock || 0).toFixed(3), p.unit || '', +p.cost || 0, Math.round((+p.stock || 0) * (+p.cost || 0)), status(p)]),
+          note: 'Stok tidak mengikuti periode: yang tampil adalah sisa stok saat ini.' };
+      }
+    }
+    return { cards: [], head: [], rows: [] };
+  }
+  const isMoneyCol = h => /total|penjualan|untung|nominal|pajak|service|modal|nilai|jumlah/i.test(h);
+  reportDetail = function (name) {
+    if (!RPT.includes(name)) name = RPT[0];
+    const r = periodRange(rptPeriod), rep = buildReport(name, r);
+    content.innerHTML = `${panelTitle(name, 'renderReports()')}
+      <div class="periods rpt-periods">${PERIODS.map(p => `<button class="pill ${p === rptPeriod ? 'active' : ''}" data-rp="${p}">${p}</button>`).join('')}</div>
+      <div class="rpt-cards">${rep.cards.map(([k, v]) => `<div class="rpt-card"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div>
+      ${rep.note ? `<p class="sb-muted">${esc(rep.note)}</p>` : ''}
+      <div class="rpt-table-wrap"><table class="rpt-table"><thead><tr>${rep.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+      <tbody>${rep.rows.map(row => `<tr>${row.map((c, i) => `<td class="${typeof c === 'number' && isMoneyCol(rep.head[i]) ? 'num' : ''}">${typeof c === 'number' && isMoneyCol(rep.head[i]) ? rupiah(c) : esc(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${rep.head.length || 1}">Belum ada data di periode ini.</td></tr>`}</tbody></table></div>
+      <button type="button" class="main-action" id="rpt-csv">${nekoIcon('download')} Unduh CSV (${rep.rows.length} baris)</button>`;
+    content.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => { rptPeriod = b.dataset.rp; reportDetail(name); });
+    document.getElementById('rpt-csv').onclick = () => {
+      const q = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const lines = [[`Laporan ${name}`], [`Periode: ${rptPeriod} (${r[0] === '0000-00-00' ? 'semua' : r[0] + ' s/d ' + r[1]})`], [`Usaha: ${settingsData.profile.brand || '-'}`], [], rep.head, ...rep.rows];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['﻿' + lines.map(l => l.map(q).join(';')).join('\n')], { type: 'text/csv' }));
+      a.download = `NEKO-POS-${name.replace(/[^a-z0-9]+/gi, '-')}-${localISO(new Date())}.csv`;
+      a.click();
+    };
+  };
+  // Ringkasan di atas halaman Laporan: bulan berjalan sungguhan (sebelumnya tertulis tetap "DES 2026" dan memakai semua waktu).
+  const baseReports320 = renderReports;
+  renderReports = function () {
+    if (!reportGroups[content.dataset.reportGroup]) delete content.dataset.reportGroup;
+    baseReports320.apply(this, arguments);
+    const r = periodRange('Bulan ini'), list = salesIn(r), net = list.reduce((a, s) => a + saleNet(s), 0);
+    const untung = net - Math.round(list.reduce((a, s) => a + costOf(s), 0)) - expensesIn(r).reduce((a, x) => a + (+x.amount || 0), 0);
+    const snap = content.querySelector('.report-snapshot');
+    if (snap) {
+      snap.querySelector('small span') && (snap.querySelector('small span').textContent = new Date().toLocaleDateString('id-ID', { month: 'short', year: 'numeric' }).toUpperCase());
+      const b = snap.querySelectorAll('.report-metrics b');
+      if (b[0]) b[0].textContent = rupiah(net);
+      if (b[1]) { b[1].textContent = rupiah(untung); b[1].className = untung >= 0 ? 'green' : 'negative'; }
+      const sm = snap.querySelectorAll('.report-metrics small');
+      if (sm[0]) sm[0].textContent = 'Penjualan bersih';
+      if (sm[1]) sm[1].textContent = 'Untung bersih';
+    }
+  };
+  // ===================== 3.2.0 Bagian 3: operasional tersambung ke kasir =====================
+  // Harga dasar per barang: harga bertingkat & promo dari Operasional, lalu grosir dari Atur Harga (Mode Simpel).
+  const readLS = (k, def) => { try { return JSON.parse(localStorage.getItem(k) || '') ?? def; } catch (e) { return def; } };
+  function basePrice(p, qty) {
+    let price = +p.price || 0;
+    const tier = (typeof retailPricing === 'object' && retailPricing) ? retailPricing[p.name] : null;
+    if (tier && +tier.retail > 0) price = +tier.retail;
+    if (tier && +tier.wholesale > 0 && +tier.minQty > 0 && qty >= +tier.minQty) price = +tier.wholesale;
+    else if (p.grosir && feat('grosir') && qty >= p.grosir.min) price = p.grosir.price;
+    const today = localISO(new Date());
+    const promo = (readLS('neko-promo-rules', []) || []).find(r => r && r.product === p.name && (!r.until || r.until >= today) && +r.discount > 0);
+    if (promo) price = Math.round(price * (1 - Math.min(100, +promo.discount) / 100));
+    return price;
+  }
+  // Satuan besar dari Operasional → Satuan & Timbangan, misal 1 dus = 24 pcs.
+  const unitRule = p => { const r = (readLS('neko-unit-rules', {}) || {})[p.name]; return r && +r.factor > 1 && r.large ? r : null; };
+  function bigBase(line) {
+    const m = /^(.*) \(([^()]+)\)$/.exec(line.name || '');
+    if (!m) return null;
+    const p = products.find(x => x.name === m[1]), r = p && unitRule(p);
+    return r && r.large === m[2] ? { p, factor: +r.factor, large: r.large } : null;
+  }
+  const baseAdd320 = addCart;
+  addCart = function (name) {
+    const p = products.find(x => x.name === name), r = p && unitRule(p);
+    if (!r) return baseAdd320.apply(this, arguments);
+    openThemedModal(esc(p.name), `<div class="themed-form sb-pick">
+      <button type="button" class="sb-pick-btn" data-big="0"><b>1 ${esc(p.unit || r.base || 'pcs')}</b><small>${rupiah(basePrice(p, 1))}</small></button>
+      <button type="button" class="sb-pick-btn" data-big="1"><b>1 ${esc(r.large)}</b><small>isi ${+r.factor} ${esc(r.base || p.unit || 'pcs')} · ${rupiah(basePrice(p, +r.factor) * +r.factor)}</small></button></div>`);
+    document.querySelectorAll('[data-big]').forEach(b => b.onclick = () => {
+      closeModal();
+      if (b.dataset.big !== '1') return baseAdd320(name);
+      const lineName = `${p.name} (${r.large})`, used = cart.reduce((a, x) => a + (x.name === p.name ? +x.qty : x.name === lineName ? +x.qty * +r.factor : 0), 0);
+      if (used + +r.factor > (+p.stock || 0) + 1e-9) { notify('Jumlah melebihi stok tersedia.'); return; }
+      const same = cart.find(x => x.name === lineName);
+      if (same) same.qty += 1; else cart.push({ name: lineName, qty: 1, unit: r.large, price: basePrice(p, +r.factor) * +r.factor, note: '' });
+      notify(lineName + ' ditambahkan'); renderPOS();
+    });
+  };
+  const baseQty320 = updateCartQty;
+  updateCartQty = function (i, delta) {
+    const x = cart[i], big = x && bigBase(x);
+    if (!big) return baseQty320.apply(this, arguments);
+    const next = x.qty + delta;
+    if (delta > 0 && (next * big.factor) > (+big.p.stock || 0) + 1e-9) { notify('Jumlah melebihi stok tersedia.'); return; }
+    if (next <= 0) cart.splice(i, 1); else x.qty = next;
+    openCart();
+  };
+  const baseStock320 = applySaleStock;
+  applySaleStock = function (sale) {
+    baseStock320.apply(this, arguments);
+    (sale.items || []).forEach(it => {
+      const big = bigBase({ name: it[0] });
+      if (!big) return;
+      const qty = (+it[1] || 0) * big.factor, left = Math.max(0, round3((+big.p.stock || 0) - qty));
+      (sale.stockMoves = sale.stockMoves || []).push([big.p.name, round3((+big.p.stock || 0) - left)]);
+      big.p.stock = left;
+    });
+  };
+  const baseMake320 = makeSale;
+  makeSale = function () {
+    const s = baseMake320.apply(this, arguments);
+    s.costTotal = Math.round((+s.costTotal || 0) + cart.reduce((a, x) => { const big = bigBase(x); return a + (big ? (+big.p.cost || 0) * big.factor * x.qty : 0); }, 0));
+    return s;
+  };
+
+  // Ekspor daftar pembelian ke CSV (sebelumnya tombol Ekspor belum tersambung).
+  window.exportPurchases = () => {
+    const q = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const rows = [['No', 'Supplier', 'Tanggal', 'Total'], ...purchases.map(p => [p.id, p.supplier, p.date, +p.total || 0])];
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(q).join(';')).join('\n')], { type: 'text/csv' }));
+    a.download = `NEKO-POS-pembelian-${localISO(new Date())}.csv`;
+    a.click();
+  };
+
+  // Pengingat kedaluwarsa juga di Dashboard Mode Lengkap.
+  const baseDash320 = renderDashboard;
+  renderDashboard = function () {
+    baseDash320.apply(this, arguments);
+    if (isSimple()) return;
+    const soon = localISO(new Date(Date.now() + 7 * 86400000)), today = localISO(new Date());
+    const lots = (readLS('neko-inventory-lots', []) || []).filter(l => l && l.expiry && l.expiry <= soon && +l.qty > 0);
+    if (!lots.length) return;
+    content.insertAdjacentHTML('afterbegin', `<div class="sb-note red" style="margin-bottom:12px"><span class="sb-ic">${nekoIcon('alert')}</span><p>Barang hampir/sudah kedaluwarsa<small>${lots.slice(0, 4).map(l => `${esc(l.product)} (${l.expiry < today ? 'lewat' : l.expiry})`).join(' · ')}${lots.length > 4 ? ` · +${lots.length - 4} lagi` : ''}</small></p></div>`);
+  };
+  // ===================== 3.2.0 Bagian 1: keamanan aplikasi =====================
+  // ----- PIN & kode pemulihan di-hash, dan teks dibersihkan, setiap kali data disimpan -----
+  const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function recoveryMatches(r, input) {
+    const c = cleanCode(input);
+    if (!r || !c) return false;
+    return r.code ? cleanCode(r.code) === c : secretMatches(c, r.codeHash);
+  }
+  const plainPin = v => v != null && v !== '' && !isPinHash(String(v));
+  // Tanda < > " ` dibuang dan ' diganti ’ supaya nama dari form, impor, atau cadangan tidak bisa menyisipkan kode ke halaman.
+  const strip = s => typeof s === 'string' ? s.replace(/[<>"`]/g, '').replace(/'/g, '’') : s;
+  function secureData() {
+    const a = settingsData.authPins = settingsData.authPins || {};
+    ['Owner', 'Kasir'].forEach(k => { if (plainPin(a[k])) { if (k === 'Owner') window.nekoOwnerPin = String(a[k]); a[k] = hashSecret(a[k]); } });
+    (settingsData.employees || []).forEach(e => { if (plainPin(e.pin)) e.pin = hashSecret(e.pin); e.name = strip(e.name); });
+    const r = settingsData.recovery;
+    if (r && r.code && r.saved) { r.codeHash = hashSecret(cleanCode(r.code)); delete r.code; }
+    const p = settingsData.profile || {};
+    ['brand', 'owner', 'businessType', 'address'].forEach(k => { p[k] = strip(p[k]); });
+    products.forEach(x => { x.name = strip(x.name); x.category = strip(x.category); x.unit = strip(x.unit); });
+    (members || []).forEach(x => { x.name = strip(x.name); });
+    receivables.forEach(x => { x.name = strip(x.name); x.note = strip(x.note); });
+    expenses.forEach(x => { x.name = strip(x.name); x.category = strip(x.category); x.vendor = strip(x.vendor); x.note = strip(x.note); });
+    sales.forEach(s => { s.buyer = strip(s.buyer); s.member = strip(s.member); s.note = strip(s.note); (s.items || []).forEach(it => { it[0] = strip(it[0]); }); });
+    openBills.forEach(b => { b.label = strip(b.label); b.buyer = strip(b.buyer); (b.items || []).forEach(it => { it.name = strip(it.name); }); });
+  }
+  const baseSave320 = saveNekoData;
+  saveNekoData = function () { try { secureData(); } catch (e) { console.warn('secureData', e); } return baseSave320.apply(this, arguments); };
+  // Data lama (dan data dari file cadangan yang baru dipulihkan) langsung diamankan saat aplikasi dibuka.
+  try { secureData(); baseSave320(); } catch (e) { console.warn('secureData awal', e); }
+
+  // ----- Kunci otomatis: setelah 6 jam tidak dipakai, harus masuk lagi dengan PIN -----
+  const LOCK_MS = 6 * 3600000, ACTIVE_KEY = 'neko-last-active';
+  let lastTouch = 0;
+  const touch = () => { lastTouch = Date.now(); localStorage.setItem(ACTIVE_KEY, String(lastTouch)); };
+  ['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { if (Date.now() - lastTouch > 60000) touch(); }, true));
+  function checkLock() {
+    const last = +localStorage.getItem(ACTIVE_KEY) || 0;
+    if (last && settingsData.account && localStorage.getItem(ROLE_SESSION_KEY) && Date.now() - last > LOCK_MS) {
+      activeSession = { name: '', role: '' };
+      localStorage.removeItem(ROLE_SESSION_KEY);
+      closeModal();
+      go('login');
+      notify('Aplikasi terkunci karena lama tidak dipakai. Masukkan PIN lagi.');
+    }
+    touch();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkLock(); });
+  checkLock();
+  // Cadangan yang dipulihkan harus berbentuk data NEKO POS: daftar memang daftar, angka memang angka.
+  // Teks di dalamnya dibersihkan dan PIN di-hash oleh secureData() saat aplikasi dibuka ulang.
+  window.validBackupData = d => {
+    if (!d || typeof d !== 'object' || !d.settingsData || typeof d.settingsData !== 'object' || Array.isArray(d.settingsData)) return false;
+    const lists = ['products', 'sales', 'expenses', 'receivables', 'members', 'purchases', 'openBills'];
+    if (!Array.isArray(d.products) || lists.some(k => d[k] != null && !Array.isArray(d[k]))) return false;
+    if (d.products.some(p => !p || typeof p.name !== 'string' || !isFinite(+p.price || 0) || !isFinite(+p.stock || 0))) return false;
+    if ((d.sales || []).some(s => !s || !Array.isArray(s.items || []) || !isFinite(+s.total || 0))) return false;
+    return true;
   };
 })();
