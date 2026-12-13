@@ -849,15 +849,6 @@
   const salam = () => { const h = wibHour(); return h < 4 ? 'malam' : h < 11 ? 'pagi' : h < 15 ? 'siang' : h < 18 ? 'sore' : 'malam'; };
   setInterval(() => { const el = content.querySelector('.sb-hello'); if (el) el.textContent = `Selamat ${salam()} 👋`; }, 60000);
 
-  // ----- Saat aplikasi dibuka -----
-  // Sudah punya akun: langsung masuk (atau ke halaman Masuk setelah logout), tidak daftar ulang.
-  if (new URLSearchParams(location.search).get('demo') !== '1' && settingsData.account) {
-    if (localStorage.getItem(ROLE_SESSION_KEY)) showWorkspace(currentRole() === 'Kasir' ? 'POS/Kasir' : 'Dashboard');
-    else go('login');
-    // Pengingat jualan: shortcut: hanya saat aplikasi dibuka, notifikasi HP terjadwal butuh plugin native.
-    if (new Date().getHours() >= 12 && !sales.some(s => s.status !== 'Void' && saleDay(s) === today()))
-      setTimeout(() => notify('Belum ada jualan dicatat hari ini. Jangan lupa catat ya!'), 1200);
-  } else decorate();
   // ===================== 2.3.6: tombol kembali HP & seret-tutup =====================
   // Dipanggil aplikasi Android saat tombol kembali ditekan. true = sudah ditangani, false = boleh keluar.
   window.nekoBack = function () {
@@ -2317,10 +2308,12 @@
   const readOnly = () => planNow().expired;
   // Nama paket yang dibutuhkan fitur ini kalau paket aktif belum mencakupnya; '' kalau boleh.
   function featureLock(key) {
-    const need = FEATURE_TIER[key];
-    if (!need) return '';
-    const p = planNow();
-    return tierRank(p.tier) >= tierRank(need) ? '' : need;
+    // Dipanggil sebelum blok paket ini terpasang (saat aplikasi baru dibuka): anggap tidak terkunci, jangan crash.
+    try {
+      const need = FEATURE_TIER[key];
+      if (!need) return '';
+      return tierRank(planNow().tier) >= tierRank(need) ? '' : need;
+    } catch { return ''; }
   }
   function featureRows(pro) {
     return FEATURES.filter(f => (FEATURE_TIER[f[0]] === 'Pro') === pro).sort((a, b) => tierRank(FEATURE_TIER[a[0]]) - tierRank(FEATURE_TIER[b[0]]))
@@ -2984,4 +2977,14 @@
     const s = document.getElementById(id);
     if (s && !s.querySelector('.nk-join')) s.insertAdjacentHTML('beforeend', `<button type="button" class="nk-join" onclick="nekoJoinStore()">${nekoIcon('cart')}Sambungkan HP ini ke toko (HP kasir)</button>`);
   });
+  // ----- Saat aplikasi dibuka -----
+  // 3.3.0: dijalankan paling akhir, setelah semua fitur terpasang (sebelumnya Beranda crash: FEATURE_TIER belum ada).
+  // Sudah punya akun: langsung masuk (atau ke halaman Masuk setelah logout), tidak daftar ulang.
+  if (new URLSearchParams(location.search).get('demo') !== '1' && settingsData.account) {
+    if (localStorage.getItem(ROLE_SESSION_KEY)) showWorkspace(currentRole() === 'Kasir' ? 'POS/Kasir' : 'Dashboard');
+    else go('login');
+    // Pengingat jualan: shortcut: hanya saat aplikasi dibuka, notifikasi HP terjadwal butuh plugin native.
+    if (new Date().getHours() >= 12 && !sales.some(s => s.status !== 'Void' && saleDay(s) === today()))
+      setTimeout(() => notify('Belum ada jualan dicatat hari ini. Jangan lupa catat ya!'), 1200);
+  } else decorate();
 })();
