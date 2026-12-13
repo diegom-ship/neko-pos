@@ -2163,6 +2163,9 @@
     return true;
   };
 
+  // app.js memasang tombol inisial ke openProfile versi lama; arahkan ke versi terbaru (yang sudah dibungkus).
+  { const po = document.getElementById('profile-open'); if (po) po.onclick = () => openProfile(); }
+
   // ----- Informasi aplikasi: ikon garis, tanpa "Pasang NEKO POS" -----
   document.querySelectorAll('[data-ico]').forEach(e => { e.outerHTML = nekoIcon(e.dataset.ico); });
 
