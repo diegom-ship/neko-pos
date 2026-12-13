@@ -1395,4 +1395,28 @@
       document.getElementById('sc-open').onclick = openScan;
     }
   };
+  // ===================== 3.0.3: masa coba gratis =====================
+  // shortcut: masa coba hanya pengingat, fitur tidak dikunci karena belum ada cara bayar; kunci setelah harga diputuskan dari hasil riset.
+  const TRIAL_DAYS = 30;
+  const trialDay = () => { const c = settingsData.account && Date.parse(settingsData.account.createdAt); return c ? Math.floor((Date.now() - c) / 86400000) + 1 : 0; };
+  const trialLeft = () => TRIAL_DAYS - trialDay() + 1;
+  const chatAdmin = () => wa(`Halo admin NEKO POS, masa coba gratis saya ${trialLeft() > 0 ? `tinggal ${trialLeft()} hari` : 'sudah selesai'}. Saya mau lanjut pakai.\nUsaha: ${settingsData.profile.brand}`, ADMIN_WA);
+  window.chatAdminTrial = chatAdmin;
+  const baseDash303 = renderDashboard;
+  renderDashboard = function () {
+    baseDash303.apply(this, arguments);
+    if (!isSimple() || !settingsData.account || !isOwner()) return;
+    const left = trialLeft(), hello = content.querySelector('.sb-hello'), h = content.querySelector('.sb-h');
+    if (left > 7 && hello) hello.insertAdjacentHTML('afterend', `<p class="sb-trial">${nekoIcon('gift')}Masa coba gratis · sisa ${left} hari</p>`);
+    else if (h) h.insertAdjacentHTML('afterend', left > 0
+      ? `<div class="sb-note"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis tinggal ${left} hari<small>Mau lanjut setelahnya? Kabari admin, ada harga khusus Anggota Perintis.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`
+      : `<div class="sb-note red"><span class="sb-ic">${nekoIcon('gift')}</span><p>Masa coba gratis sudah selesai<small>Semua fitur tetap jalan. Terima kasih sudah ikut mencoba! Kabari admin untuk lanjut.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`);
+  };
+  const baseFeatures303 = CUSTOM['Atur Fitur'][0];
+  CUSTOM['Atur Fitur'][0] = function () {
+    baseFeatures303.apply(this, arguments);
+    if (!settingsData.account) return;
+    const left = trialLeft();
+    content.insertAdjacentHTML('afterbegin', `<div class="sb-note${left > 0 ? '' : ' red'}"><span class="sb-ic">${nekoIcon('gift')}</span><p>${left > 0 ? `Masa coba gratis: hari ke-${trialDay()} dari ${TRIAL_DAYS}` : 'Masa coba gratis sudah selesai'}<small>${left > 0 ? `Sisa ${left} hari. Semua fitur terbuka selama masa coba.` : 'Semua fitur tetap jalan. Kabari admin untuk lanjut.'}</small></p></div>`);
+  };
 })();

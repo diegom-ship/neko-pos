@@ -729,3 +729,4 @@ body.simple .pos-menu-button,body.simple #menu-open,body.simple #drawer-shade{di
 .onb-consent input{width:22px;height:22px;margin:1px 0 0;accent-color:#7139e8;flex:none}
 .sb-privacy p{margin:0 0 10px;font-size:14px;line-height:1.5}
 .sb-scan{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;border:2.5px solid #171a29;background:#111}
+.sb-trial{display:inline-flex;align-items:center;gap:6px;margin:-6px 0 12px;padding:5px 12px;border-radius:999px;background:#f6f3ff;border:1.5px solid #d9d0ff;color:#5130e0;font:700 13px "Plus Jakarta Sans",sans-serif}.sb-trial .ico{width:16px;height:16px}
