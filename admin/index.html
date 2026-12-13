@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Admin NEKO POS</title>
+<style>body{font-family:system-ui,sans-serif;max-width:420px;margin:80px auto;padding:0 18px;color:#171a29;text-align:center}</style></head>
+<body><h1>Admin NEKO POS</h1><p id="s">Mencari alamat server…</p>
+<script>
+// Alamat tunnel berganti setiap server dinyalakan; halaman ini selalu mengarahkan ke alamat terbaru.
+fetch('../server.json?t=' + Date.now()).then(r => r.json()).then(c => {
+  if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(c.base || '')) location.replace(c.base + '/admin');
+  else document.getElementById('s').textContent = 'Server NEKO POS sedang mati. Minta admin menyalakan server di laptop.';
+}).catch(() => { document.getElementById('s').textContent = 'Tidak bisa membaca alamat server. Cek internet.'; });
+</script></body></html>
