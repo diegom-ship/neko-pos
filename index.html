@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#315de8"><meta name="description" content="NEKO POS — aplikasi kasir untuk UMKM Indonesia."><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="NEKO POS"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob: mediastream:; connect-src 'self' https://www.emsifa.com blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="assets/pwa-192.png"><title>NEKO POS</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <main id="app" class="phone-stage">
+    <section class="screen active" id="welcome">
+      <header class="brand"><img src="assets/logo.webp" alt="Logo Neko POS"><span>NEKO <b>POS</b></span></header>
+      <div class="intro-copy"><h1>Jualan lancar,<br><em>hati tenang.</em></h1><p>Transaksi dan uang masuk, rapi di satu tempat</p></div>
+      <img class="hero-art" src="assets/onboard-1.webp" alt="Maskot Neko POS membantu kasir">
+      <p class="slide-caption" id="slide-caption">Masih hitung manual dan sibuk cari nota yang keselip?</p>
+      <div class="dots" id="dots"><i class="selected"></i><i></i><i></i></div>
+      <button class="primary wide" id="next-slide">Selanjutnya</button>
+    </section>
+
+    <section class="screen onb" id="register">
+      <div class="back-brand"><button class="back" data-go="welcome" aria-label="Kembali">‹</button><b>NEKO <span class="grad">POS</span></b></div>
+      <span class="onb-tag">GRATIS · 1 MENIT</span>
+      <h1 class="onb-title">Mulai catat<br>jualanmu</h1>
+      <p class="onb-sub">Cukup 4 isian, langsung bisa jualan.</p>
+      <label class="onb-label" for="reg-brand">Nama warung / usaha</label>
+      <input class="onb-input" id="reg-brand" maxlength="40" autocomplete="organization" placeholder="Contoh: Warung Bu Sri">
+      <span class="onb-label" id="reg-type-label">Jenis usaha</span>
+      <div class="onb-types" id="reg-types" role="radiogroup" aria-labelledby="reg-type-label"></div>
+      <input class="onb-input" id="reg-type-other" maxlength="40" placeholder="Tulis jenis usahamu" hidden>
+      <label class="onb-label" for="reg-phone">No. HP / WhatsApp</label>
+      <div class="onb-input onb-phone"><span>+62</span><input id="reg-phone" type="tel" inputmode="numeric" maxlength="15" autocomplete="tel-national" placeholder="812 3456 7890"></div>
+      <label class="onb-label" for="reg-pin">Buat PIN 6 angka</label>
+      <div class="onb-pin"><input id="reg-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" aria-label="PIN 6 angka"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      <p class="onb-hint">PIN dipakai untuk masuk. Jangan beri tahu orang lain.</p>
+      <label class="onb-consent"><input type="checkbox" id="reg-consent"><span>Saya setuju data usaha disimpan di HP ini sesuai <button class="text-link" type="button" id="privacy-open">Kebijakan Privasi</button>.</span></label>
+      <label class="onb-consent"><input type="checkbox" id="reg-cloud"><span>Boleh juga: cadangkan online ke server NEKO POS supaya catatan aman kalau HP hilang (bisa dimatikan kapan saja).</span></label>
+      <button class="primary wide" type="button" id="register-submit">MULAI JUALAN</button>
+      <p class="switch-auth">Sudah punya akun? <button class="text-link" type="button" data-go="login">Masuk</button></p>
+      <button class="onb-ghost" type="button" id="try-demo">Coba dulu tanpa daftar →</button>
+    </section>
+
+    <section class="screen onb" id="login">
+      <div class="back-brand"><button class="back" data-go="welcome" aria-label="Kembali">‹</button><b>NEKO <span class="grad">POS</span></b></div>
+      <h1 class="onb-title" id="login-title">Halo lagi!</h1>
+      <p class="onb-sub">Masukkan nomor HP dan PIN kamu.</p>
+      <label class="onb-label" for="login-phone">No. HP / WhatsApp</label>
+      <div class="onb-input onb-phone"><span>+62</span><input id="login-phone" type="tel" inputmode="numeric" maxlength="15" autocomplete="tel-national" placeholder="812 3456 7890"></div>
+      <label class="onb-label" for="login-pin">PIN</label>
+      <div class="onb-pin"><input id="login-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" aria-label="PIN"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      <p class="onb-hint">Lupa PIN? <button class="text-link" type="button" id="forgot-pin">Pakai kode pemulihan</button></p>
+      <button class="primary wide" type="button" id="login-submit">MASUK</button>
+      <p class="switch-auth">Belum punya akun? <button class="text-link" type="button" data-go="register">Daftar</button></p>
+    </section>
+
+    <section class="screen workspace" id="workspace">
+      <header class="appbar"><button class="icon-btn" id="menu-open">☰</button><div class="appbar-title"><h1 id="module-title">Dashboard</h1><p id="module-subtitle">Ringkasan Toko &amp; Kinerja</p></div><button class="icon-btn bell" id="notifications" aria-label="Notifikasi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><i id="notification-count">0</i></button><button class="avatar avatar-initial" id="profile-open" aria-label="Buka profil">TY</button></header>
+      <div id="module-content" class="module-content"></div>
+    </section>
+  </main>
+</div>
+<div class="drawer-shade" id="drawer-shade"><aside class="drawer"><div class="drawer-brand"><img src="assets/logo.webp" alt="Maskot Neko POS"><b>NEKO<br>POS</b><span id="sidebar-initials">TY</span><button id="menu-close" aria-label="Tutup menu">×</button></div><nav id="drawer-nav" aria-label="Menu utama"></nav><button class="logout" id="logout"><span aria-hidden="true">⇥</span> Logout</button></aside></div>
+<div class="modal-backdrop" id="modal"><div class="modal"><div class="modal-head"><h2 id="modal-title">Bidang Usaha</h2><button id="modal-close">×</button></div><div id="modal-options" class="modal-options"></div></div></div>
+<div class="profile-shade" id="profile-shade" aria-hidden="true"><aside class="profile-panel" role="dialog" aria-modal="true" aria-label="Profil akun"><div class="profile-top"><button class="profile-close" id="profile-close" aria-label="Tutup profil">×</button><div class="profile-identity"><div class="profile-initial" id="profile-initial">TY</div><div><h2 id="profile-name">Tasrifin Yusron</h2><p id="profile-email">Email belum diatur</p><span id="profile-role">Admin Perusahaan</span></div></div><button class="switch-account" id="switch-account"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/></svg>Keluar / Ganti Akun</button></div><div class="profile-body"><h3>INFORMASI AKUN &amp; TOKO</h3><div class="profile-info-list" id="profile-info"></div><div class="app-info-card"><b>ⓘ &nbsp; Informasi Aplikasi</b><p>▦ &nbsp; <strong>Versi:</strong> 3.0.1</p><p>🔧 &nbsp; <strong>Build:</strong> 21</p><small>© 2026 Neko POS. Hak Cipta Dilindungi.</small></div></div><div class="profile-footer"><button class="profile-link" id="profile-help"><span>▤</span><span><b>Tutorial Penggunaan</b><small>Panduan memakai fitur-fitur NEKO POS</small></span><strong>›</strong></button></div></aside></div>
+<div class="notification-shade" id="notification-shade" aria-hidden="true"><section class="notification-panel" role="dialog" aria-modal="true" aria-label="Notifikasi"><header><div><h2>Notifikasi</h2><p>Informasi aktivitas toko</p></div><button id="notification-close" aria-label="Tutup">×</button></header><div class="notification-actions"><button id="notification-read-all">Tandai semua dibaca</button></div><div id="notification-list"></div></section></div>
+<div class="toast" id="toast"></div>
+<script src="bridge.js"></script><script src="icons.js"></script>
+<script src="app.js"></script>
+<script src="enhancements.js"></script>
+<script src="pwa-license.js"></script>
+<script src="simple.js"></script>
+</body></html>

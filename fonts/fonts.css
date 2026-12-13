@@ -1,0 +1,6 @@
+/* Plus Jakarta Sans lokal, supaya tampil sama saat offline. Lisensi: OFL-PlusJakartaSans.txt */
+@font-face{font-family:'Plus Jakarta Sans';font-weight:400;font-display:swap;src:url(PlusJakartaSans-Regular.ttf)}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:500;font-display:swap;src:url(PlusJakartaSans-Medium.ttf)}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:600;font-display:swap;src:url(PlusJakartaSans-SemiBold.ttf)}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:700;font-display:swap;src:url(PlusJakartaSans-Bold.ttf)}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:800;font-display:swap;src:url(PlusJakartaSans-ExtraBold.ttf)}

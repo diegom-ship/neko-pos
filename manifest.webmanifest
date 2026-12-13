@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "NEKO POS - Kasir UMKM",
+  "short_name": "NEKO POS",
+  "description": "Aplikasi kasir dan pengelolaan usaha untuk UMKM Indonesia.",
+  "lang": "id-ID",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f7f8fc",
+  "theme_color": "#315de8",
+  "icons": [
+    { "src": "assets/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "assets/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
