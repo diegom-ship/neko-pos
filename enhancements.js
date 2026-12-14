@@ -15,7 +15,7 @@
   const originalRenderOperations=renderOperations;
   renderOperations=function(){
     if(!extraTabs.includes(operationTab)){originalRenderOperations();return;}
-    const tabs=operationTabs.filter(x=>x!=='Bengkel'||businessKind()==='bengkel');
+    const tabs=visibleOperationTabs();
     let body='';
     if(operationTab==='Stok & Kedaluwarsa'){
       const low=products.filter(p=>(+p.stock||0)<=(+p.minStock||5));
