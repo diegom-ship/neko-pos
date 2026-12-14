@@ -185,7 +185,7 @@
       <div class="sb-sec">LAINNYA</div>
       <div class="sb-tiles">
         <button type="button" onclick="showWorkspace('Pengaturan')">${nekoIcon('settings')}<span>Profil &amp; pengaturan toko</span></button>
-        <button type="button" onclick="showWorkspace('Operasional')">${nekoIcon('layers')}<span>Operasional</span></button>
+        <button type="button" onclick="operationTab='Retur &amp; Void';showWorkspace('Operasional')">${nekoIcon('layers')}<span>Operasional</span></button>
         <button type="button" onclick="downloadDemoBackup()">${nekoIcon('download')}<span>Cadangkan data</span></button>
       </div>`;
     const save = () => { saveNekoData(); showWorkspace('Atur Fitur'); };
@@ -676,8 +676,9 @@
   function renderMalam() {
     const u = ui(), since = Math.max(u.lastClose || 0, Date.now() - 24 * 3600000);
     const list = sales.filter(s => s.status !== 'Void' && (s.timestamp || 0) >= since);
-    const omzet = list.reduce((a, s) => a + saleNet(s), 0), modal = list.reduce((a, s) => a + (+s.costTotal || 0), 0);
-    const cash = list.filter(s => s.payment === 'Tunai').reduce((a, s) => a + (+s.total || 0), 0);
+    const omzet = list.reduce((a, s) => a + saleNet(s), 0), modal = Math.round(list.reduce((a, s) => a + costOf(s), 0));
+    // Uang retur dikembalikan dari laci, jadi tidak ikut dihitung sebagai uang tunai.
+    const cash = list.filter(s => s.payment === 'Tunai').reduce((a, s) => a + Math.max(0, (+s.total || 0) - (+s.returned || 0)), 0);
     const hhmm = ts => new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     const range = list.length ? `${hhmm(Math.min(...list.map(s => s.timestamp)))}–${hhmm(Math.max(...list.map(s => s.timestamp)))}` : '';
     const rows = consignRows().filter(r => !r.c.settled);
@@ -738,6 +739,16 @@
       ${withRecipe.map(r => { const p = products.find(x => x.name === r.product); return card(p, r.items.map(it => { const m = products.find(x => x.name === it.name) || {}; return `<div class="sb-line"><span>${esc(it.name)} ${it.qty} ${esc(m.unit || '')}</span><b>${rupiah(Math.round((+m.cost || 0) * it.qty))}</b></div>`; }).join('')); }).join('') || '<p class="sb-muted">Belum ada resep.</p>'}
       <button type="button" class="sb-jual sb-jual-soft" onclick="openOpsTab('Khusus Toko')">${nekoIcon('edit')}Atur resep &amp; bahan</button>`;
   }
+
+  // Form resep di Operasional → Khusus Toko hanya dibuat untuk toko makanan; kalau fitur resep dinyalakan di jenis toko lain, form resep ditambahkan di atasnya.
+  const baseShopPanel = renderBusinessSpecificPanel;
+  renderBusinessSpecificPanel = function () {
+    const html = baseShopPanel.apply(this, arguments);
+    if (!feat('hpp') || businessKind() === 'food') return html;
+    const realKind = businessKind;
+    businessKind = () => 'food';
+    try { return baseShopPanel.apply(this, arguments) + html; } finally { businessKind = realKind; }
+  };
 
   // ----- Harga grosir & eceran -----
   function renderHarga() {
@@ -1264,19 +1275,34 @@
   setTimeout(() => { loadCloudBase().then(syncNow); }, 3000);
 
   // Masuk dari HP lain (atau dengan PIN yang direset admin): dicek ke server sebelum cara masuk lama.
+  // Kunci salah PIN juga di HP ini (5× salah → 15 menit), supaya PIN tidak bisa ditebak saat offline atau lewat cek lokal.
+  const PIN_LOCK_KEY = 'neko-pin-lock';
+  const pinLock = () => { try { return JSON.parse(localStorage.getItem(PIN_LOCK_KEY)) || { n: 0, until: 0 }; } catch { return { n: 0, until: 0 }; } };
+  const lockFor15 = () => localStorage.setItem(PIN_LOCK_KEY, JSON.stringify({ n: 0, until: Date.now() + 15 * 60000 }));
+  const pinFail = () => { const l = pinLock(); if (++l.n >= 5) lockFor15(); else localStorage.setItem(PIN_LOCK_KEY, JSON.stringify(l)); };
   async function cloudLogin(e) {
     const phone = normalizePhone(document.getElementById('login-phone').value), pin = document.getElementById('login-pin').value;
     const acc = settingsData.account, local = acc && acc.phone === phone;
-    if (local && secretMatches(pin, (settingsData.authPins || {}).Owner)) return;   // PIN lokal benar: cara lama
-    if (local && settingsData.authPins?.Kasir && secretMatches(pin, settingsData.authPins.Kasir)) return;
-    if (local && (settingsData.employees || []).some(x => x.pin && secretMatches(pin, x.pin))) return;
+    const lk = pinLock();
+    if (lk.until > Date.now()) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      notify(`Terlalu banyak salah PIN. Coba lagi ${Math.ceil((lk.until - Date.now()) / 60000)} menit lagi.`);
+      return;
+    }
+    const okLocal = local && (secretMatches(pin, (settingsData.authPins || {}).Owner)   // PIN lokal benar: cara lama
+      || (settingsData.authPins?.Kasir && secretMatches(pin, settingsData.authPins.Kasir))
+      || (settingsData.employees || []).some(x => x.pin && secretMatches(pin, x.pin)));
+    if (okLocal) { localStorage.removeItem(PIN_LOCK_KEY); return; }
+    if (local && pin) pinFail();
     if (!phone || !/^\d{6}$/.test(pin)) return;
     if (!local && acc && !confirm(`HP ini berisi catatan "${settingsData.profile.brand}". Masuk akun lain akan mengganti catatan itu. Lanjut?`)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     e.preventDefault(); e.stopImmediatePropagation();
     notify('Mengecek ke server…');
     let code, res;
     try { [code, res] = await cloudCall('POST', '/api/login', { phone, pin, device: deviceName() }, ''); } catch (err) { notify(local ? 'PIN salah. Coba lagi.' : 'Tidak bisa menghubungi server. Cek internet, lalu coba lagi.'); return; }
+    if (code === 429) lockFor15();
     if (code !== 200) { notify(res.error || 'PIN salah.'); return; }
+    localStorage.removeItem(PIN_LOCK_KEY);
     setCloud({ phone, token: res.token, pinSig: await sha(pin) });
     if (local) {
       // PIN direset admin: pakai PIN baru di HP ini, catatan HP tetap.
@@ -1568,13 +1594,13 @@
     const phone = normalizePhone(document.getElementById('reg-phone').value);
     try {
       notify('Memeriksa kode aktivasi…');
-      const [status, res] = await cloudCall('POST', '/api/signup', { device: window.nekoDeviceId(), phone, brand: document.getElementById('reg-brand').value.trim(), type: regType === 'Lainnya' ? document.getElementById('reg-type-other').value.trim() : regType, code, appVersion: appVersion() }, '');
+      const [status, res] = await cloudCall('POST', '/api/signup', { device: window.nekoDeviceId(), phone, brand: document.getElementById('reg-brand').value.trim(), type: regType === 'Lainnya' ? document.getElementById('reg-type-other').value.trim() : regType, code, appVersion: appVersion(), regSeconds: regStart ? Math.round((Date.now() - regStart) / 1000) : undefined }, '');
       if (status !== 200) { notify(res.error || 'Kode aktivasi tidak bisa diperiksa.'); return; }
       if (res.key) setCloud({ signupPhone: phone, signupKey: res.key });
       const confirmBefore = window.confirm;
       window.confirm = () => true; // sudah ditanyakan di atas
       try { submitRegistration(); } finally { window.confirm = confirmBefore; }
-      if (settingsData.account && settingsData.account.phone === phone) { settingsData.signup = { for: settingsData.account.createdAt, at: Date.now() }; codeInput.value = ''; saveNekoData(); }
+      if (settingsData.account && settingsData.account.phone === phone) { settingsData.signup = { for: settingsData.account.createdAt, at: Date.now() }; codeInput.value = ''; saveNekoData(); refreshPlan(); }
     } catch (err) {
       notify('Aktivasi butuh internet dan server NEKO POS yang menyala. Coba lagi sebentar.');
     } finally { activating = false; }
@@ -1593,7 +1619,7 @@
         if (code !== 200) { notify(res.error || 'Kode tidak bisa diperiksa.'); return; }
         if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
         noteServerTime(res);
-        settingsData.signup = { for: acc.createdAt, at: Date.now() }; baseSave300(); closeModal(); notify('Akun sudah aktif. Terima kasih!');
+        settingsData.signup = { for: acc.createdAt, at: Date.now() }; baseSave300(); closeModal(); notify('Akun sudah aktif. Terima kasih!'); refreshPlan();
         if (activeModule === 'Dashboard') showWorkspace('Dashboard');
       } catch (err) { notify('Butuh internet dan server NEKO POS yang menyala. Coba lagi sebentar.'); }
     };
@@ -1649,6 +1675,8 @@
     while (pos < next.length && seen < digitsBefore) { if (/\d/.test(next[pos])) seen++; pos++; }
     try { el.setSelectionRange(pos, pos); } catch (err) { /* beberapa keyboard tidak mendukung */ }
   }, true);
+  // Kolom uang yang sudah terisi (0, 200.000, dst.) terseleksi saat disentuh, jadi ketikan menggantikan isi lama, bukan menyambung.
+  document.addEventListener('focusin', e => { const el = e.target; if (el.dataset && el.dataset.money) setTimeout(() => { if (document.activeElement === el) el.select(); }); }, true);
   // FormData membaca isi kolom apa adanya (dengan titik); kolom uang diganti angka polos.
   const BaseFormData = window.FormData;
   window.FormData = function (form, ...rest) {
@@ -1780,6 +1808,8 @@
   window.editSale = i => {
     const s = sales[i];
     if (!s) return;
+    // Kasir tidak boleh mengubah jualan yang sudah tercatat (bisa dipakai menutupi selisih laci).
+    if (currentRole() === 'Kasir') { notify('Hanya pemilik yang bisa mengubah data penjualan.'); return; }
     const locked = s.status === 'Void' || s.payment === 'Kasbon';
     const pays = [...new Set([...(settingsData.payments || []), 'Lainnya', s.payment])];
     openThemedModal('Ubah data penjualan', `<form class="themed-form" id="es-form">
@@ -1805,7 +1835,7 @@
     const s = sales[i];
     if (!s) return;
     if (s.note) content.querySelector('.card')?.insertAdjacentHTML('beforeend', `<div class="detail-line"><span>Catatan</span><b>${esc(s.note)}</b></div>`);
-    content.querySelector('h2')?.insertAdjacentHTML('afterend', `<button type="button" class="sb-chip edit-chip" onclick="editSale(${i})">${nekoIcon('edit')} Ubah data</button>`);
+    if (currentRole() !== 'Kasir') content.querySelector('h2')?.insertAdjacentHTML('afterend', `<button type="button" class="sb-chip edit-chip" onclick="editSale(${i})">${nekoIcon('edit')} Ubah data</button>`);
   };
   window.editExpense = id => {
     const x = expenses.find(e => e.id === id);
@@ -1939,7 +1969,7 @@
           note: +settingsData.tax || +settingsData.service ? '' : 'Pajak dan service charge sedang 0%. Atur di Pengaturan → Pajak & Service Charge.' };
       }
       case 'Stok Barang': {
-        const ps = products.filter(p => p.unit !== 'jasa'), nilai = ps.reduce((a, p) => a + (+p.stock || 0) * (+p.cost || 0), 0);
+        const ps = products.filter(p => p.unit !== 'jasa' && !p.bundle), nilai = ps.reduce((a, p) => a + (+p.stock || 0) * (+p.cost || 0), 0);
         const status = p => (+p.stock || 0) <= 0 ? 'Habis' : (+p.stock || 0) <= (+p.minStock || 0) ? 'Menipis' : 'Aman';
         return { cards: [['Jenis barang', ps.length], ['Nilai stok (modal)', rupiah(Math.round(nilai))], ['Menipis/habis', ps.filter(p => status(p) !== 'Aman').length]],
           head: ['Produk', 'Stok', 'Satuan', 'Modal', 'Nilai stok', 'Status'], rows: ps.map(p => [p.name, +(+p.stock || 0).toFixed(3), p.unit || '', +p.cost || 0, Math.round((+p.stock || 0) * (+p.cost || 0)), status(p)]),
@@ -2379,6 +2409,20 @@
     const b = document.getElementById('ro-plan'); if (b) b.onclick = () => { closeModal(); openLangganan(); };
     return true;
   };
+  // Mode lihat saja berlaku untuk semua formulir dan tombol yang mengubah data, bukan hanya jualan.
+  // Yang tetap boleh: masuk, kode aktivasi, langganan, lapor masalah, buat PIN baru, sambung HP kasir.
+  const RO_OK_FORMS = ['join-form', 'role-login-form', 'ac-form', 'sub-form', 'rp-form', 'fp-form'];
+  document.addEventListener('submit', e => {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement) || RO_OK_FORMS.includes(f.id) || !readOnly()) return;
+    e.preventDefault(); e.stopImmediatePropagation(); blockWrite();
+  }, true);
+  ['voidSale', 'returnSale', 'deleteProduct', 'deleteExpense', 'deleteMember', 'deleteProduction', 'deleteBill', 'deleteStockAdjustment', 'deleteBarcode',
+    'payLedger', 'setPaid', 'savePurchase', 'addPurchase', 'saveBarcode', 'saveCurrentBill', 'addStockAdjustment', 'toggleEmployee', 'setEmployeePin',
+    'openCashShift', 'closeCashShift', 'addLedgerEntry', 'addSettingItem', 'removeSettingItem'].forEach(n => {
+    const fn = window[n];
+    if (typeof fn === 'function') window[n] = function () { if (blockWrite()) return; return fn.apply(this, arguments); };
+  });
   const baseAddCart330 = addCart;
   addCart = function () { if (blockWrite()) return; return baseAddCart330.apply(this, arguments); };
   const baseCheckout330 = checkout;
@@ -2994,6 +3038,159 @@
     const s = document.getElementById(id);
     if (s && !s.querySelector('.nk-join')) s.insertAdjacentHTML('beforeend', `<button type="button" class="nk-join" onclick="nekoJoinStore()">${nekoIcon('cart')}Sambungkan HP ini ke toko (HP kasir)</button>`);
   });
+  // ===================== 3.3.4: barcode, Operasional, Belanja ke Grosir =====================
+  // Operasional: tab kamera & tab barcode lama dipindah ke halaman "Barcode barang" supaya tidak dobel.
+  ['Scan Barcode Kamera', 'Barcode'].forEach(t => { const i = operationTabs.indexOf(t); if (i >= 0) operationTabs.splice(i, 1); });
+  const feature334 = key => FEATURES.find(f => f[0] === key);
+  { const b = feature334('barcode'); if (b) { b[1] = 'Barcode barang'; b[2] = 'Pasang kode barcode ke barang pakai kamera atau ketik'; b[4] = () => showWorkspace('Barcode Barang'); } }
+  { const s = feature334('scan'); if (s) { s[1] = 'Scan barcode di kasir'; s[2] = 'Arahkan kamera ke barang, langsung masuk keranjang'; s[4] = () => { showWorkspace('POS/Kasir'); openScan(); }; } }
+
+  // Satu kali scan pakai kamera. Hasil: kode, atau null kalau dibatalkan / HP tidak bisa.
+  // host: tempat kamera ditampilkan di dalam form yang sedang terbuka (form barang ada di pop-up, jangan ditimpa).
+  function scanOnce(title, host) {
+    return new Promise(resolve => {
+      if (!('BarcodeDetector' in window) || !navigator.mediaDevices) { notify('HP ini belum bisa scan lewat kamera. Ketik kodenya saja.'); resolve(null); return; }
+      const html = `<div class="nk-scanbox"><video class="sb-scan" playsinline muted></video>
+        <p class="sb-muted">Arahkan kamera ke barcode di kemasan.</p><button type="button" class="soft-button nk-scan-cancel">Batal</button></div>`;
+      let box;
+      if (host) { host.insertAdjacentHTML('afterend', html); box = host.nextElementSibling; }
+      else { openThemedModal(title || 'Scan barcode', `<div class="themed-form">${html}</div>`); box = document.querySelector('#modal .nk-scanbox'); }
+      const video = box.querySelector('video');
+      let stream = null, done = false;
+      const finish = code => {
+        if (done) return; done = true;
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        clearInterval(watch);
+        if (host) box.remove(); else closeModal();
+        resolve(code);
+      };
+      // Ditutup dengan cara apa pun (seret, tombol kembali): kamera ikut mati.
+      const watch = setInterval(() => { if (!document.body.contains(video) || !document.getElementById('modal').classList.contains('open') && !host) finish(null); }, 400);
+      box.querySelector('.nk-scan-cancel').onclick = () => finish(null);
+      (async () => {
+        try {
+          const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39'] });
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+          if (done) { stream.getTracks().forEach(t => t.stop()); return; }
+          video.srcObject = stream; await video.play();
+          const loop = async () => {
+            if (done) return;
+            try { const code = ((await det.detect(video))[0] || {}).rawValue; if (code) { if (navigator.vibrate) navigator.vibrate(60); finish(String(code)); return; } } catch {}
+            requestAnimationFrame(loop);
+          };
+          loop();
+        } catch { notify('Kamera tidak bisa dibuka. Izinkan kamera, atau ketik kodenya.'); finish(null); }
+      })();
+    });
+  }
+  window.nekoScanOnce = scanOnce;
+
+  const codeUsedBy = (code, except) => products.find(x => x.name !== except && (barcodeRegistry[x.name] === code || x.sku === code));
+  function setBarcode(name, code) {
+    code = String(code || '').trim();
+    if (!code) return false;
+    const other = codeUsedBy(code, name);
+    if (other) { notify(`Kode ini sudah dipakai ${other.name}.`); return false; }
+    barcodeRegistry[name] = code; saveNekoData(); notify(`Barcode ${name} disimpan.`);
+    return true;
+  }
+
+  // ----- Halaman Barcode barang: pasang kode lewat kamera (utama) atau ketik (opsional) -----
+  let barcodeQuery = '';
+  function renderBarcodePage() {
+    const list = products.filter(p => p.type !== 'Bahan Baku');
+    const done = list.filter(p => barcodeRegistry[p.name] || p.sku).length;
+    content.innerHTML = `${panelTitle('Barcode barang', 'nekoHistoryBack()')}
+      <div class="sb-note"><span class="sb-ic">${nekoIcon('barcode')}</span><p>${done} dari ${list.length} barang sudah punya barcode<small>Pasang sekali, berikutnya di kasir tinggal scan.</small></p></div>
+      <button type="button" class="main-action nk-wide" id="bc-find">${nekoIcon('barcode')}<span>Scan untuk cek barang</span></button>
+      <input class="searchbox" id="bc-q" placeholder="Cari nama barang atau kode" value="${esc(barcodeQuery)}">
+      <div class="stock-panel" id="bc-rows">${list.map(p => {
+        const i = products.indexOf(p), code = barcodeRegistry[p.name] || p.sku || '';
+        return `<div class="detail-line bc-row" data-q="${esc((p.name + ' ' + code).toLowerCase())}"><span><b>${esc(p.name)}</b><small>${code ? esc(code) : 'Belum ada barcode'}</small></span>
+          <span class="row-actions"><button type="button" class="sb-chip primary" data-scan="${i}">Scan</button><button type="button" class="sb-chip" data-type="${i}">Ketik</button>${code ? `<button type="button" class="sb-chip" data-del="${i}">Hapus</button>` : ''}</span></div>`;
+      }).join('') || '<p class="sb-muted">Belum ada barang.</p>'}</div>`;
+    const filter = () => { const q = barcodeQuery.toLowerCase().trim(); content.querySelectorAll('.bc-row').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); }); };
+    document.getElementById('bc-q').oninput = e => { barcodeQuery = e.target.value; filter(); };
+    filter();
+    content.querySelectorAll('[data-scan]').forEach(b => b.onclick = async () => {
+      const p = products[+b.dataset.scan], code = await scanOnce(`Scan barcode ${p.name}`);
+      if (code && setBarcode(p.name, code)) renderBarcodePage();
+    });
+    content.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+      const p = products[+b.dataset.type];
+      openThemedModal(`Barcode ${p.name}`, `<form class="themed-form" id="bc-form"><label>Kode barcode<input name="code" inputmode="numeric" autocomplete="off" required value="${esc(barcodeRegistry[p.name] || p.sku || '')}" placeholder="Angka di bawah garis barcode"></label><button class="gradient-button">Simpan</button></form>`);
+      document.getElementById('bc-form').onsubmit = e => { e.preventDefault(); if (setBarcode(p.name, e.target.code.value)) { closeModal(); renderBarcodePage(); } };
+    });
+    content.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+      const p = products[+b.dataset.del];
+      if (!confirm(`Hapus barcode ${p.name}?`)) return;
+      delete barcodeRegistry[p.name]; if (p.sku) p.sku = ''; saveNekoData(); renderBarcodePage();
+    });
+    document.getElementById('bc-find').onclick = async () => {
+      const code = await scanOnce('Scan untuk cek barang');
+      if (!code) return;
+      const p = codeUsedBy(code, null);
+      if (p) openThemedModal(p.name, `<div class="themed-form"><p>Kode <b>${esc(code)}</b></p><p>Harga ${rupiah(p.price)} · Stok ${esc(p.stock)} ${esc(p.unit || '')}</p></div>`);
+      else { barcodeQuery = ''; notify(`Kode ${code} belum dipasang. Tekan "Scan" di barang yang sesuai.`); }
+    };
+  }
+  CUSTOM['Barcode Barang'] = [renderBarcodePage, 'products'];
+
+  // Form barang: tombol Scan di samping kolom barcode (mengetik tetap bisa).
+  const baseAddProduct334 = addProduct;
+  addProduct = function () {
+    baseAddProduct334.apply(this, arguments);
+    const input = document.querySelector('#new-product-form input[name="barcode"]');
+    if (!input || input.nextElementSibling?.classList.contains('nk-scan-btn')) return;
+    input.insertAdjacentHTML('afterend', `<button type="button" class="soft-button nk-scan-btn">${nekoIcon('barcode')}<span>Scan pakai kamera</span></button>`);
+    const btn = input.nextElementSibling;
+    btn.onclick = async () => { btn.hidden = true; const code = await scanOnce('Scan barcode barang', btn); btn.hidden = false; if (code) input.value = code; };
+  };
+
+  // ----- Belanja ke Grosir: kartu bisa dibuka, diubah, dihapus -----
+  const basePurchaseCard334 = purchaseCard;
+  purchaseCard = function (p) {
+    const i = purchases.indexOf(p);
+    return basePurchaseCard334.apply(this, arguments).replace('<div class="record-card">', `<div class="record-card tap" role="button" tabindex="0" onclick="purchaseDetail(${i})">`);
+  };
+  window.purchaseDetail = i => {
+    const p = purchases[i];
+    if (!p) return;
+    const items = p.items || [];
+    openThemedModal('Detail belanja', `<div class="themed-form"><p><b>${esc(p.supplier)}</b><br><small>${esc(p.id)} · ${esc(p.date)}</small></p>
+      ${items.map(x => `<div class="detail-line"><span>${esc(x.name)} × ${esc(x.qty)}<small>${rupiah(x.cost)} / satuan</small></span><b>${rupiah(x.qty * x.cost)}</b></div>`).join('') || '<p class="sb-muted">Rincian barang tidak tersimpan (catatan lama).</p>'}
+      <div class="grand"><span>Total</span><span>${rupiah(p.total)}</span></div>
+      <div class="modal-actions"><button type="button" class="soft-button" id="pd-del">Hapus</button><button type="button" class="gradient-button" id="pd-edit">Ubah</button></div></div>`);
+    document.getElementById('pd-edit').onclick = () => purchaseEdit(i);
+    document.getElementById('pd-del').onclick = () => {
+      if (!confirm('Hapus catatan belanja ini? Stok barangnya ikut dikurangi lagi.')) return;
+      items.forEach(x => { const prod = products.find(y => y.name === x.name); if (prod) prod.stock = Math.max(0, (+prod.stock || 0) - (+x.qty || 0)); });
+      purchases.splice(i, 1); logActivity('Hapus pembelian', `${p.supplier} · ${rupiah(p.total)}`); saveNekoData(); closeModal(); notify('Catatan belanja dihapus.'); renderPurchases();
+    };
+  };
+  function purchaseEdit(i) {
+    const p = purchases[i], items = p.items || [];
+    openThemedModal('Ubah belanja', `<form class="themed-form" id="pe-form"><label>Supplier<input name="supplier" required value="${esc(p.supplier)}"></label>
+      ${items.map((x, k) => `<div class="stock-panel"><b>${esc(x.name)}</b><div class="form-two"><label>Jumlah<input name="qty${k}" type="number" min="0" value="${+x.qty || 0}" required></label><label>Harga satuan<input name="cost${k}" type="number" min="0" value="${+x.cost || 0}" required></label></div></div>`).join('')}
+      ${items.length ? '<small class="sb-muted">Isi jumlah 0 untuk membuang barang dari catatan. Stok ikut disesuaikan.</small>' : `<label>Total<input name="total" type="number" min="0" value="${+p.total || 0}" required></label>`}
+      <button class="gradient-button">Simpan perubahan</button></form>`);
+    document.getElementById('pe-form').onsubmit = e => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      p.supplier = String(f.get('supplier')).trim() || p.supplier;
+      if (items.length) {
+        items.forEach((x, k) => {
+          const qty = Math.max(0, +f.get('qty' + k) || 0), prod = products.find(y => y.name === x.name);
+          if (prod) prod.stock = Math.max(0, (+prod.stock || 0) + qty - (+x.qty || 0));
+          x.qty = qty; x.cost = Math.max(0, +f.get('cost' + k) || 0);
+        });
+        p.items = items.filter(x => x.qty > 0);
+        p.total = p.items.reduce((a, x) => a + x.qty * x.cost, 0);
+      } else p.total = Math.max(0, +f.get('total') || 0);
+      if (!p.supplier) return;
+      logActivity('Ubah pembelian', `${p.supplier} · ${rupiah(p.total)}`); saveNekoData(); closeModal(); notify('Belanja diperbarui, stok ikut disesuaikan.'); renderPurchases();
+    };
+  }
   // ----- Saat aplikasi dibuka -----
   // 3.3.0: dijalankan paling akhir, setelah semua fitur terpasang (sebelumnya Beranda crash: FEATURE_TIER belum ada).
   // Sudah punya akun: langsung masuk (atau ke halaman Masuk setelah logout), tidak daftar ulang.

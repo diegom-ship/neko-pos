@@ -38,7 +38,7 @@
     if(operationTab==='Scan Barcode Kamera'){
       body=`<div class="stock-panel"><h3>Pemindai Barcode Kamera</h3><p class="muted">Memerlukan browser yang mendukung BarcodeDetector dan izin kamera. Jika tidak tersedia, gunakan pemindai barcode USB/Bluetooth atau tab Barcode untuk input manual.</p><video id="neko-camera" playsinline style="width:100%;border-radius:14px;background:#15172b;min-height:180px" hidden></video><div class="action-row"><button class="main-action" id="camera-start">Mulai Kamera</button><button class="action-button" id="camera-stop">Matikan</button></div><label>Hasil scan / input manual<input id="camera-code" class="searchbox" placeholder="Barcode akan muncul di sini"></label><div id="camera-result" class="notice">Belum ada barcode dipindai.</div></div>`;
     }
-    content.innerHTML=`<div class="periods report-tabs">${tabs.map(t=>`<button class="pill ${operationTab===t?'active':''}" onclick="operationTab='${t}';renderOperations()">${t}</button>`).join('')}</div>${body}`;
+    content.innerHTML=`<div class="periods report-tabs operation-menu-grid">${tabs.map(t=>`<button class="pill ${operationTab===t?'active':''}" onclick="operationTab='${t}';renderOperations()">${t}</button>`).join('')}</div>${body}`;
     if(operationTab==='Stok & Kedaluwarsa'){
       document.getElementById('lot-form').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget),p=products.find(x=>x.name===f.get('product')),qty=+f.get('qty');if(!p||qty<=0)return;inventoryLots.push({product:p.name,qty,expiry:f.get('expiry'),batch:f.get('batch'),created:Date.now()});p.stock=(+p.stock||0)+qty;logActivity('Batch stok ditambahkan',`${p.name} · ${qty}`);persistExtra();notify('Batch dicatat dan stok bertambah.');renderOperations()};
     }
