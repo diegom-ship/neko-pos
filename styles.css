@@ -851,4 +851,13 @@ body.simple #workspace:not(.pos-step-mode) .stock-form-actions{bottom:calc(68px 
 .nk-scan-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:8px;border-radius:12px}
 #module-content>.main-action{background:linear-gradient(110deg,#3930b5,#6547e9);width:100%;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;margin:4px 0 12px;border:0;color:#fff;font-weight:800;font-size:15px}
 #module-content label>input:not([type=checkbox]):not([type=radio]),#module-content label>select{display:block;width:100%;min-height:44px;margin-top:6px;padding:10px 12px;border:1px solid #e2e0ec;border-radius:12px;background:#fff;font:inherit}
+/* Tutup Malam: kolom di kartu gelap tetap gelap, kalau tidak angka putih tak terlihat di kotak putih. */
+#module-content .sb-night .sb-line input{display:inline-block;flex:none;width:130px;margin-top:0;background:#14162b;color:#fff;border:2px solid #3b3f73;border-radius:10px;padding:8px;font:700 14px 'Plus Jakarta Sans',sans-serif;text-align:right}
 .bc-row .row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+
+/* Layar kunci akun diblokir/dihapus admin; form aktivasi tetap tampil di atasnya. */
+#nk-lock{position:fixed;inset:0;z-index:40;background:linear-gradient(160deg,#2866e8,#7138e8);color:#fff;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:28px;text-align:center;font-family:'Plus Jakarta Sans',sans-serif}
+#nk-lock h2{margin:0 0 4px;font-size:23px}#nk-lock p{margin:0;line-height:1.5;opacity:.92}
+#nk-lock button{min-height:48px;border-radius:14px;font:700 15px 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+#nk-lock .nk-lock-main{background:#fff;color:#2b2a7a;border:0}#nk-lock .nk-lock-soft{background:#ffffff1f;color:#fff;border:1.5px solid #ffffff88}
+body.nk-locked .modal-backdrop{z-index:50}

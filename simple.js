@@ -1562,9 +1562,11 @@
   // Admin bisa mewajibkan kode aktivasi (panel admin). Kode diperiksa server sebelum akun dibuat di HP.
   const activationCached = () => localStorage.getItem('neko-activation') === '1';
   async function refreshActivation() {
-    try { const [code, res] = await cloudCall('GET', '/api/config', null, ''); if (code === 200) { localStorage.setItem('neko-activation', res.activation ? '1' : '0'); noteServerTime(res); } } catch (e) { /* offline: pakai status terakhir */ }
+    let ok = false;
+    try { const [code, res] = await cloudCall('GET', '/api/config', null, ''); if (code === 200) { ok = true; localStorage.setItem('neko-activation', res.activation ? '1' : '0'); noteServerTime(res); } } catch (e) { /* offline: pakai status terakhir */ }
     const need = activationCached();
     ['reg-code', 'reg-code-label'].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = !need; });
+    return ok;
   }
   const baseGo311 = go;
   go = function (id) { baseGo311.apply(this, arguments); if (id === 'register') refreshActivation(); };
@@ -1582,11 +1584,12 @@
     e.preventDefault(); e.stopImmediatePropagation();
     if (activating) return;
     // Status "wajib kode" diperiksa ulang ke server saat tombol ditekan: status tersimpan bisa basi (admin baru menyalakannya).
-    if (!activationCached()) {
-      activating = true;
-      try { await refreshActivation(); } finally { activating = false; }
-      if (!activationCached()) { submitRegistration(); return; }
-    }
+    // Daftar akun baru wajib online: tanpa jawaban server, akun tidak dibuat di HP.
+    activating = true;
+    let online = false;
+    try { online = await refreshActivation(); } finally { activating = false; }
+    if (!online) { notify('Daftar akun butuh internet.'); return; }
+    if (!activationCached()) { submitRegistration(); return; }
     const codeInput = document.getElementById('reg-code'), code = codeInput.value.trim();
     if (!code) { notify('Masukkan kode aktivasi dari admin NEKO POS.'); codeInput.hidden = false; codeInput.focus(); return; }
     if (settingsData.account && !confirm(`HP ini sudah punya akun "${settingsData.profile.brand}". Daftar baru akan menghapus semua catatan lama. Lanjutkan?`)) return;
@@ -1619,7 +1622,7 @@
         if (code !== 200) { notify(res.error || 'Kode tidak bisa diperiksa.'); return; }
         if (res.key) setCloud({ signupPhone: acc.phone, signupKey: res.key });
         noteServerTime(res);
-        settingsData.signup = { for: acc.createdAt, at: Date.now() }; baseSave300(); closeModal(); notify('Akun sudah aktif. Terima kasih!'); refreshPlan();
+        settingsData.signup = { for: acc.createdAt, at: Date.now() }; baseSave300(); closeModal(); syncLock(); notify('Akun sudah aktif. Terima kasih!'); refreshPlan();
         if (activeModule === 'Dashboard') showWorkspace('Dashboard');
       } catch (err) { notify('Butuh internet dan server NEKO POS yang menyala. Coba lagi sebentar.'); }
     };
@@ -1631,6 +1634,8 @@
     const s = settingsData.signup, h = content.querySelector('.sb-h');
     if (!isSimple() || !h || !s) return;
     if (s.blocked) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun diblokir admin<small>Catatan di HP tetap bisa dipakai, tapi layanan online dihentikan. Hubungi admin.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Chat</button></div>`);
+    else if (s.removed) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun dihapus admin<small>Catatan di HP tetap bisa dipakai, tapi layanan online sudah berhenti. Hubungi admin.</small></p><button type="button" class="sb-chip" onclick="chatAdminTrial()">Hubungi</button></div>`);
+    else if ((() => { const left = offlineLeft(), lim = (+onlineState().limit || 0) * 60000; return left !== null && left > 0 && left < lim * 0.3; })()) h.insertAdjacentHTML('afterend', `<div class="sb-note warn"><span class="sb-ic">${nekoIcon('alert')}</span><p>Sambungkan internet sebentar<small>Aplikasi terkunci dalam ${longText(offlineLeft())} kalau belum tersambung ke server.</small></p><button type="button" class="sb-chip" onclick="nekoCheckAccount()">Sambung</button></div>`);
     else if (s.needCode) h.insertAdjacentHTML('afterend', `<div class="sb-note red"><span class="sb-ic">${nekoIcon('lock')}</span><p>Akun belum diaktivasi<small>Masukkan kode aktivasi dari admin NEKO POS.</small></p><button type="button" class="sb-chip" onclick="activationForm()">Aktivasi</button></div>`);
   };
   // ===================== 3.2.0 Bagian 4: form & tampilan =====================
@@ -2185,6 +2190,8 @@
     content.insertAdjacentHTML('afterbegin', `<div class="nk-backbar"><button type="button" class="nk-back" aria-label="Kembali">${nekoIcon('back')}<span>Kembali</span></button></div>`);
     content.querySelector('.nk-back').onclick = () => window.nekoHistoryBack();
   }
+  // Tab Operasional dll. menggambar ulang isi tanpa lewat showWorkspace: pasang lagi tombol Kembali.
+  new MutationObserver(addBackBar).observe(content, { childList: true });
   window.nekoHistoryBack = () => {
     if (navModules().includes(activeModule) && !history330.length) return false;
     const to = history330.pop() || 'Dashboard';
@@ -2371,12 +2378,70 @@
   }
   window.planUpsell = planUpsell;
 
+  // Hasil cek akun ke server: 'blocked', 'deleted', '' (normal), null (tidak jelas, misal server error).
+  // Kapan terakhir server menjawab + batas offline dari admin. Di luar data toko, jadi tidak ikut backup.
+  const ONLINE_KEY = 'neko-online-check';
+  const onlineState = () => { try { return JSON.parse(localStorage.getItem(ONLINE_KEY)) || {}; } catch { return {}; } };
+  const setOnline = patch => localStorage.setItem(ONLINE_KEY, JSON.stringify({ ...onlineState(), ...patch }));
+  const longText = ms => { const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 2880 ? `${Math.floor(m / 1440)} hari` : m >= 120 ? `${Math.floor(m / 60)} jam` : `${m} menit`; };
+  // Sisa waktu sebelum terkunci (ms); null = tidak dibatasi; 0 = sudah lewat atau jam HP dimundurkan.
+  function offlineLeft() {
+    const o = onlineState(), limit = (+o.limit || 0) * 60000, now = Date.now();
+    if (!limit || !settingsData.account || !signupKey()) return null;
+    if (!o.at) { setOnline({ at: now, seen: now }); return limit; }
+    if (now < (o.seen || 0) - 10 * 60000) return 0;
+    return Math.max(0, o.at + limit - now);
+  }
+  window.nekoOfflineLeft = offlineLeft;
+  function accountGone(state) {
+    if (state !== null) setOnline({ at: Date.now(), seen: Date.now() });
+    if (state !== null && settingsData.account) {
+      const s = settingsData.signup = settingsData.signup || {}, before = s.blocked ? 'blocked' : s.removed ? 'deleted' : '';
+      if (state !== before) { s.blocked = state === 'blocked'; s.removed = state === 'deleted'; baseSave300(); }
+    }
+    syncLock();
+  }
+  // Akun diblokir/dihapus admin: layar kunci penuh. Backup tetap bisa diunduh supaya data toko tidak hilang.
+  // shortcut: hanya berlaku setelah HP sempat menerima jawaban server; HP yang terus offline tetap bisa dipakai.
+  function syncLock() {
+    const s = settingsData.signup || {}, state = !settingsData.account ? '' : s.blocked ? 'blocked' : s.removed ? 'deleted' : offlineLeft() === 0 ? 'offline' : '';
+    let el = document.getElementById('nk-lock');
+    document.body.classList.toggle('nk-locked', !!state);
+    if (!state) { if (el) { el.remove(); if (activeModule) showWorkspace(activeModule); } return; }
+    if (el && el.dataset.state === state) return;
+    if (!el) { el = document.createElement('div'); el.id = 'nk-lock'; document.body.appendChild(el); }
+    el.dataset.state = state;
+    const text = { blocked: ['Akun diblokir admin', 'Akun NEKO POS Anda telah diblokir admin, jadi aplikasi tidak bisa dipakai dulu.'],
+      deleted: ['Akun dihapus admin', 'Akun NEKO POS Anda telah dihapus admin, jadi aplikasi tidak bisa dipakai lagi dengan akun ini.'],
+      offline: ['Sambungkan internet sebentar', 'HP ini sudah terlalu lama tidak tersambung ke server NEKO POS (atau jam HP diubah). Nyalakan internet, lalu tekan Coba sambung.'] }[state];
+    el.innerHTML = `<h2>${text[0]}</h2><p>${text[1]}</p>
+      <p>Catatan jualan di HP ini tidak dihapus. Unduh backup kalau perlu supaya datanya aman.</p>
+      ${state === 'offline' ? '' : '<button type="button" class="nk-lock-main" onclick="chatAdminTrial()">Hubungi admin</button>'}
+      ${state === 'deleted' ? '<button type="button" class="nk-lock-main" onclick="activationForm()">Daftar ulang (pakai kode aktivasi)</button>' : ''}
+      <button type="button" class="${state === 'offline' ? 'nk-lock-main' : 'nk-lock-soft'}" onclick="nekoCheckAccount()">${state === 'offline' ? 'Coba sambung' : 'Cek lagi'}</button>
+      <button type="button" class="nk-lock-soft" onclick="downloadDemoBackup()">Download Backup</button>`;
+  }
+  window.nekoCheckAccount = async () => {
+    notify('Memeriksa ke server…');
+    await refreshPlan(); syncLock();
+    if (document.getElementById('nk-lock')) notify(navigator.onLine ? 'Belum bisa tersambung ke server NEKO POS. Coba lagi sebentar.' : 'Internet HP belum menyala.');
+  };
+  // Tiap 20 detik: catat jam terakhir dipakai, cek ke server sebelum batas habis, lalu kunci/buka.
+  setInterval(() => {
+    const o = onlineState(), now = Date.now();
+    if (now > (o.seen || 0)) setOnline({ seen: now });
+    if (+o.limit && navigator.onLine && now - (o.at || 0) > Math.min(+o.limit * 30000, 30 * 60000)) refreshPlan();
+    syncLock();
+  }, 20000);
+  syncLock();
   async function refreshPlan() {
     if (!settingsData.account || !signupKey() || !navigator.onLine) return;
     try {
       const [code, res] = await cloudCall('POST', '/api/plan', { phone: settingsData.account.phone, key: signupKey(), device: window.nekoDeviceId() }, '');
+      accountGone(code === 403 && res.blocked ? 'blocked' : code === 401 ? 'deleted' : code === 200 ? '' : null);
       if (code !== 200) return;
       noteServerTime(res);
+      if (res.offlineLimit !== undefined) setOnline({ limit: +res.offlineLimit || 0 });
       const sig = x => JSON.stringify([x?.plan, x?.cycle, x?.until, !!x?.trying]), before = sig(settingsData.plan);
       settingsData.plan = { plan: res.plan, cycle: res.cycle, until: res.until, trying: !!res.trying, base: res.base || null, tried: res.tried || [], checked: Date.now() };
       baseSave300();
@@ -2385,7 +2450,7 @@
   }
   setTimeout(refreshPlan, 2500);
   setInterval(refreshPlan, 30 * 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (settingsData.plan?.checked || 0) > 10 * 60000) refreshPlan(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (settingsData.plan?.checked || 0) > 60000) refreshPlan(); });
 
   async function tryPlan(plan) {
     const [code, res] = await cloudCall('POST', '/api/plan/try', { phone: settingsData.account.phone, key: signupKey(), plan, device: window.nekoDeviceId() }, '').catch(() => [0, {}]);
@@ -3201,4 +3266,35 @@
     if (new Date().getHours() >= 12 && !sales.some(s => s.status !== 'Void' && saleDay(s) === today()))
       setTimeout(() => notify('Belum ada jualan dicatat hari ini. Jangan lupa catat ya!'), 1200);
   } else decorate();
+
+  // ----- Foto produk langsung dari kamera -----
+  const baseAddProduct335 = addProduct;
+  addProduct = function () {
+    baseAddProduct335.apply(this, arguments);
+    const input = document.getElementById('new-product-image'), preview = document.getElementById('new-product-preview');
+    if (!input || !preview || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    input.closest('label').insertAdjacentHTML('afterend', `<div class="nk-snap"><button type="button" class="soft-button" id="nk-snap-open">Ambil foto pakai kamera</button>
+      <video id="nk-snap-video" playsinline muted hidden style="width:100%;border-radius:14px;background:#000"></video>
+      <button type="button" class="gradient-button" id="nk-snap-take" hidden>Jepret</button></div>`);
+    const open = document.getElementById('nk-snap-open'), video = document.getElementById('nk-snap-video'), take = document.getElementById('nk-snap-take');
+    let stream = null;
+    const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.hidden = take.hidden = true; open.hidden = false; };
+    // Form ditutup dengan cara apa pun: kamera ikut mati.
+    const watch = setInterval(() => { if (!document.body.contains(video)) { stop(); clearInterval(watch); } }, 500);
+    open.onclick = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        video.srcObject = stream; video.hidden = take.hidden = false; open.hidden = true;
+        await video.play();
+      } catch (err) { stop(); notify('Kamera tidak bisa dibuka. Izinkan kamera untuk NEKO POS, atau pilih foto dari galeri.'); }
+    };
+    take.onclick = () => {
+      if (!video.videoWidth) return;
+      const scale = Math.min(1, 600 / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(video.videoWidth * scale); c.height = Math.round(video.videoHeight * scale);
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      preview.src = c.toDataURL('image/jpeg', 0.82);
+      stop();
+    };
+  };
 })();
