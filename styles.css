@@ -399,26 +399,26 @@
   input, select, textarea, button { touch-action:manipulation; }
 }
 
-/* Tablet portrait and landscape: use the available screen width */
-@media (min-width: 601px) and (max-width: 1024px) {
+/* Tablet portrait and landscape (also wide landscape tablets above 1024): use the available screen width */
+@media (min-width: 601px) {
   html, body { min-width:0; }
   .app-shell { min-height:100dvh; padding:0; display:block; }
   .phone-stage { width:100%; max-width:none; min-height:100dvh; border-radius:0; box-shadow:none; }
   .screen { width:100%; max-width:820px; margin-inline:auto; min-height:100dvh; padding:42px clamp(34px, 6vw, 76px); }
   .workspace { max-width:none; padding:0!important; }
   .appbar { height:82px; padding:14px clamp(24px, 4vw, 48px); }
-  .module-content { padding:22px clamp(24px, 4vw, 48px) 120px; max-width:1100px; margin-inline:auto; }
+  .module-content { padding:22px clamp(24px, 4vw, 48px) 120px; width:100%; max-width:1100px; margin-inline:auto; } /* width: the workspace is a flex column, so auto margins alone shrink it to its content */
   .module-content .metric-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .module-content .menu-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .module-content .product-list { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:22px; }
   .module-content .product-row { min-width:0; }
-  .bottom-actions, .cartbar { width:100%; max-width:1024px; left:50%; }
+  .bottom-actions, .cartbar, .stock-form-actions, html body.simple #simple-nav { width:100%; max-width:1100px; left:50%; }
   .drawer { width:min( min(460px, 72vw), 460px); }
   .modal { width:min( min(680px, 82vw), 680px); }
 }
 
-/* Large tablets / compact laptops */
-@media (min-width: 820px) and (max-width: 1024px) {
+/* Large tablets, landscape tablets and laptops */
+@media (min-width: 820px) {
   .module-content { padding-left:36px; padding-right:36px; }
   .module-content .menu-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
   .module-content .product-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
