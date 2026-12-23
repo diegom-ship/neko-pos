@@ -3298,3 +3298,43 @@
     };
   };
 })();
+
+// ----- Tablet (lebar >= 900): keranjang selalu tampil di samping menu Jual -----
+(() => {
+  const wide = matchMedia('(min-width: 900px)');
+  const esc = escapeRoleHtml;
+  const basePOS = renderPOS;
+  renderPOS = function () {
+    basePOS.apply(this, arguments);
+    if (!wide.matches) return;
+    const content = document.getElementById('module-content');
+    const bar = content.querySelector('.cartbar');
+    if (!bar) return;
+    const count = cart.reduce((a, x) => a + x.qty, 0);
+    const lines = cart.map((x, i) => `<div class="side-cart-line"><div><b>${esc(x.name)}</b><small>${rupiah(x.price)}</small></div>
+      <div class="side-cart-qty"><button type="button" data-side-qty="${i}" data-d="-1" aria-label="Kurangi">−</button><span>${x.qty}</span><button type="button" data-side-qty="${i}" data-d="1" aria-label="Tambah">+</button></div></div>`).join('');
+    content.insertAdjacentHTML('beforeend', `<aside class="side-cart"><h3>Keranjang <small>${count} item</small></h3>
+      <div class="side-cart-list">${lines || '<p class="muted">Ketuk + di menu untuk menambah pesanan.</p>'}</div>
+      <div class="side-cart-total"><span>Total</span><b>${rupiah(posTotal())}</b></div>
+      <button type="button" class="side-cart-pay" ${cart.length ? '' : 'disabled'}>Bayar</button><div class="side-cart-extra"></div></aside>`);
+    const aside = content.querySelector('.side-cart');
+    // Bill tetap tombol aslinya (handler dan aturan tampilnya ikut), lalu bar bawah tidak dipakai lagi.
+    const bill = bar.querySelector('.bill-open-button');
+    if (bill) aside.querySelector('.side-cart-extra').appendChild(bill);
+    bar.remove();
+    aside.querySelector('.side-cart-pay').onclick = () => openCart();
+    aside.querySelectorAll('[data-side-qty]').forEach(b => b.onclick = () => {
+      const x = cart[+b.dataset.sideQty];
+      if (!x) return;
+      const p = products.find(y => y.name === x.name);
+      const next = x.qty + +b.dataset.d;
+      if (p && next > p.stock) { notify('Jumlah melebihi stok tersedia.'); return; }
+      if (next <= 0) cart.splice(+b.dataset.sideQty, 1); else x.qty = next;
+      renderPOS();
+    });
+  };
+  // Tablet diputar: gambar ulang layar Jual supaya keranjang muncul/hilang sesuai lebar baru.
+  wide.addEventListener('change', () => {
+    if (activeModule === 'POS/Kasir' && !document.getElementById('workspace').classList.contains('pos-step-mode')) renderPOS();
+  });
+})();
