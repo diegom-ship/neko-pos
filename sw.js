@@ -1,7 +1,7 @@
 /* NEKO POS PWA shell cache. Business data remains in the app's current local storage. */
-const CACHE_NAME = 'neko-pos-pwa-v1';
+const CACHE_NAME = 'neko-pos-pwa-v3';
 const APP_SHELL = [
-  './', './index.html', './styles.css', './app.js', './enhancements.js', './pwa-license.js',
+  './', './index.html', './yang-baru.html', './styles.css', './bridge.js', './icons.js', './pinhash.js', './arsip.js', './app.js', './enhancements.js', './pwa-license.js', './simple.js',
   './manifest.webmanifest', './assets/logo.webp', './assets/onboard-1.webp',
   './assets/onboard-2.webp', './assets/onboard-3.webp', './assets/pwa-192.png', './assets/pwa-512.png',
   './assets/products/combo-ayam.webp', './assets/products/es-teh.webp', './assets/products/nasi-goreng.webp',
@@ -25,8 +25,9 @@ self.addEventListener('fetch', event => {
     }).catch(() => caches.match('./index.html')));
     return;
   }
-  event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+  // Internet dulu, simpanan belakangan: kalau dibalik, perbaikan aplikasi tidak pernah sampai ke pengguna versi web.
+  event.respondWith(fetch(request).then(response => {
     if (response.ok) { const copy = response.clone(); caches.open(CACHE_NAME).then(cache => cache.put(request, copy)); }
     return response;
-  })));
+  }).catch(() => caches.match(request)));
 });

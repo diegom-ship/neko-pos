@@ -42,16 +42,16 @@
   HTMLAnchorElement.prototype.click = function () {
     var a = this;
     if (a.hasAttribute('download') && /^(blob|data):/.test(a.href)) {
-      fetch(a.href).then(function (r) { return r.blob(); }).then(function (b) {
+      // Hasilnya false kalau gagal atau menu Bagikan ditutup ('dismissed'). Aplikasi lama menjawab null = berhasil. Di browser biasa click() tidak memberi hasil.
+      return fetch(a.href).then(function (r) { return r.blob(); }).then(function (b) {
         return new Promise(function (res, rej) {
           var f = new FileReader();
           f.onload = function () { res(f.result); };
           f.onerror = rej;
           f.readAsDataURL(b);
         });
-      }).then(function (dataUrl) { call('saveFile', a.download || 'neko-pos.txt', dataUrl); })
-        .catch(function () { if (window.notify) window.notify('File gagal disimpan.'); });
-      return;
+      }).then(function (dataUrl) { return call('saveFile', a.download || 'neko-pos.txt', dataUrl); }).then(function (hasil) { return hasil !== 'dismissed'; })
+        .catch(function () { if (window.notify) window.notify('File TIDAK tersimpan. Cek sisa memori HP, lalu coba lagi.'); return false; });
     }
     return click.call(a);
   };

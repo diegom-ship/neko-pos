@@ -6,7 +6,7 @@
   const byId = id => document.getElementById(id);
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
   window.addEventListener('beforeinstallprompt', event => {
@@ -63,7 +63,8 @@
     let entitlement = null; try { entitlement = JSON.parse(localStorage.getItem('neko-license-entitlement') || 'null'); } catch (_) {}
     label.textContent = entitlement?.status === 'active' ? `Aktif · ${entitlement.plan || 'Lisensi terverifikasi'}` : 'Belum diaktivasi · Build pengembangan';
   }
-  document.addEventListener('DOMContentLoaded', () => {
+  // Skrip ini dimuat arsip.js setelah halaman siap, jadi tidak menunggu DOMContentLoaded.
+  {
     const licenseButton = byId('license-manage'); if (licenseButton) licenseButton.addEventListener('click', openLicensePanel);
     updateLicenseLabel();
     const info = document.querySelector('.profile-footer');
@@ -77,5 +78,5 @@
       };
       info.prepend(install);
     }
-  });
+  }
 })();
