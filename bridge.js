@@ -22,6 +22,20 @@
 
   window.print = function () { call('printPage'); };
 
+  // Printer Bluetooth dan USB, dipakai struk.js.
+  window.nekoPrinter = {
+    daftar: function (sambungan) { return call('printerList', sambungan); },
+    izinUsb: function (alamat) { return call('printerPermit', alamat); },
+    cetak: function (alamat, isi) { return call('printerPrint', alamat, isi); }
+  };
+
+  // Pengingat tutup kasir jam 23.00, dipakai simple.js.
+  window.nekoPengingat = {
+    pasang: function (waktu, jumlah) { return call('reminderSet', waktu, jumlah); },
+    izin: function (tanya) { return call('reminderPermit', tanya); },
+    tujuan: function () { return call('reminderTarget'); }
+  };
+
   // Struk dan laporan tutup kasir ditulis ke jendela baru lalu dicetak.
   // Di aplikasi, isi jendela itu dikumpulkan lalu dicetak lewat Android.
   window.open = function (url) {
