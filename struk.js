@@ -35,8 +35,8 @@
     const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4}),? (\d{1,2})[.:](\d{2})/.exec(ascii(v));
     return m && BULAN[m[2] - 1] ? `${+m[1]} ${BULAN[m[2] - 1]} ${m[3]}, ${m[4].padStart(2, '0')}.${m[5]}` : ascii(v);
   }
-  // Nota pendek seperti contoh: akhiran nomor jualan. Nomor tanpa akhiran ditulis angkanya, nomor lain utuh.
-  const nota = id => ascii(id).replace(/^(SAL|BILL)-RK2161-/, '').replace(/^(SRV-)?\d{13}-(?=.)/, '');
+  // Nota pendek seperti contoh: akhiran nomor jualan. Bon lama tanpa akhiran memakai 4 angka terakhirnya, jualan tanpa akhiran ditulis angkanya, nomor lain utuh.
+  const nota = id => ascii(id).replace(/^BILL-RK2161-\d{9}(?=\d{4}$)/, '').replace(/^(SAL|BILL)-RK2161-/, '').replace(/^(SRV-)?\d{13}-(?=.)/, '');
   // Hanya untuk tampilan. Nomor lengkapnya tetap yang disimpan, dikirim, dan dicari.
   window.nekoNota = id => 'Nota #' + nota(id);
   window.nekoNotaTeks = teks => String(teks ?? '').replace(/\b(?:SAL|BILL|SRV)-[\w-]+/g, window.nekoNota).replace(/Rp (?=\d)/g, 'Rp\u00a0');

@@ -641,6 +641,11 @@ body.font-big .module-content,body.font-big #simple-nav,body.font-big #simple-su
 .sb-line .neg{color:#ff8a8a}.sb-line .pos{color:#4ade80}
 .sb-tag{font-size:11px;font-weight:800;border:1.5px solid currentColor;border-radius:8px;padding:2px 7px;white-space:nowrap}
 .sb-night .sb-jual{margin-bottom:4px}
+/* Hitung uang laci di halaman Tutup Kasir: isi Tutup Malam di kartu terang. */
+.sb-laci .sb-card{background:none;border:0;border-top:1px solid #d9e2eb;border-radius:0;padding:12px 0 4px}
+.sb-laci .sb-line.total{border-top-color:#d9e2eb}.sb-laci .sb-line .neg{color:#c62f2f}.sb-laci .sb-line .pos{color:#1a7f37}
+.sb-laci label.sb-line{display:flex;margin:0}
+#module-content .sb-laci .sb-card label.sb-line>input{display:inline-block;flex:none;width:130px;min-height:44px;margin-top:0;padding:8px;border:1px solid #d9e2eb;border-radius:10px;background:#fff;color:#171a29;font:700 14px 'Plus Jakarta Sans',sans-serif;text-align:right}
 .sb-hpp{background:#fff;border:1px solid #d9e2eb;border-radius:18px;padding:12px 14px;margin-bottom:10px}
 .sb-hpp-top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
 .sb-hpp-top .emo{font-size:30px}
@@ -968,6 +973,16 @@ body.simple #workspace:not(.pos-step-mode) .bottom-actions,body.simple #workspac
 .mp-minus:active::before{background-color:#d3e8fb}.mp-minus:focus-visible{outline:3px solid #1670be;outline-offset:-2px;border-radius:10px}
 .menu-product.in{border-color:#1670be!important;box-shadow:0 0 0 1px #1670be!important}
 .menu-product.out{opacity:.55}
+.switch-account.profile-foto{color:#1670be}
+body.dark .profile-top>button.profile-foto{color:#8cc4f5}
+/* Foto kecil di daftar barang, keranjang, bayar, Hitung Cepat, dan form. Tanpa foto: huruf awal. */
+.product-row>.mp-photo,.cart-line-thumb .mp-photo,.checkout-thumb .mp-photo,.sb-tile .mp-photo,.product-image-picker .mp-photo{position:relative;display:grid;place-items:center;overflow:hidden;background:#e6f2fd;color:#1670be;font-size:17px;font-weight:800;line-height:1}
+.cart-line-thumb .mp-photo,.checkout-thumb .mp-photo{width:100%;height:100%}
+.product-row>.mp-photo{width:52px;height:52px;border-radius:10px}
+.sb-tile .mp-photo{width:38px;height:38px;margin:auto;border-radius:10px;font-size:14px}
+.product-image-picker .mp-photo{width:100px;height:100px;border-radius:13px;font-size:30px}
+.product-row>.mp-photo img,.cart-line-thumb .mp-photo img,.checkout-thumb .mp-photo img,.sb-tile .mp-photo img,.product-image-picker .mp-photo img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;object-fit:cover}
+.product-image-picker .mp-photo img:not([src]){display:none}
 .menu-product:active .mp-photo{outline:3px solid #1670be;outline-offset:-3px}
 .menu-product:focus-visible,#simple-nav button:focus-visible,.nk-menu button:focus-visible{outline:3px solid #1670be;outline-offset:2px}
 .cartbar{gap:8px;flex-wrap:wrap}.cartbar button{min-height:48px;padding:0 14px;border-radius:10px;font-size:15px}
@@ -1062,6 +1077,7 @@ body.simple #simple-subnav:not(:empty){background:none}
 .operation-menu-grid{margin-right:0!important}
 .stock-panel .detail-line:has(>.action-button){display:flex;flex-wrap:nowrap;align-items:center}
 .stock-panel .detail-line>.action-button{flex:0 0 auto;width:auto;min-height:40px;padding:0 14px;border-radius:8px;font-size:13px}
+.stock-panel .detail-line>.bayar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
 .stock-panel .detail-line>span b{font-size:14px}.stock-panel>.muted{font-size:14px}
 /* Jendela isian dan layar gelap */
 .modal{background:#fff;border-radius:16px 16px 0 0;padding:20px 16px max(20px,env(safe-area-inset-bottom))}
@@ -1154,6 +1170,7 @@ body.dark #welcome .brand img{clip-path:inset(10% round 18%)}
 /* Tombol di Keranjang dan Bayar: tinggi sentuh minimal 40 px. */
 .cart-selected button,.cart-note-link,.checkout-items>header button,.loyalty-box>button,.checkout-member>button,.quick-pay button{min-height:40px}
 .cart-selected{padding-bottom:6px}.cart-selected button{padding:0 0 0 14px}
+.isi-paket{display:block;color:#5b5f73;font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
 .cart-line-main{gap:4px}.cart-note-link{padding:4px 12px 4px 0}
 .cart-remove{top:0;width:40px;height:40px;padding:0;text-align:right}.qty-control button{height:40px}
 .checkout-items>header{align-items:center;padding-block:5px}.checkout-items>header button{padding:0 0 0 14px}

@@ -1,12 +1,9 @@
 /* NEKO POS PWA shell cache. Business data remains in the app's current local storage. */
-const CACHE_NAME = 'neko-pos-pwa-v3';
+const CACHE_NAME = 'neko-pos-pwa-v4';
 const APP_SHELL = [
   './', './index.html', './yang-baru.html', './styles.css', './bridge.js', './icons.js', './pinhash.js', './arsip.js', './struk.js', './app.js', './enhancements.js', './pwa-license.js', './simple.js',
   './manifest.webmanifest', './assets/logo.webp', './assets/onboard-1.webp',
-  './assets/onboard-2.webp', './assets/onboard-3.webp', './assets/pwa-192.png', './assets/pwa-512.png',
-  './assets/products/combo-ayam.webp', './assets/products/es-teh.webp', './assets/products/nasi-goreng.webp',
-  './assets/products/kopi-susu.webp', './assets/products/ayam-geprek.webp', './assets/products/biji-kopi.webp',
-  './assets/products/combo-nasi.webp', './assets/products/bubuk-boba.webp'
+  './assets/onboard-2.webp', './assets/onboard-3.webp', './assets/pwa-192.png', './assets/pwa-512.png'
 ];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));

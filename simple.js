@@ -1106,7 +1106,7 @@
       const total = document.getElementById('h-total'); total.textContent = rupiah(posTotal()); total.style.setProperty('--n', total.textContent.length);
       document.getElementById('h-info').textContent = qty ? `${jml(round3(qty))} barang dipilih · tahan untuk kurangi` : 'Ketuk = tambah 1 · tahan = kurangi 1';
     };
-    content.innerHTML = `<div class="sb-tiles3">${list.map((p, i) => `<button type="button" class="sb-tile" data-tile="${i}" ${(+p.stock || 0) <= 0 ? 'disabled' : ''}><span class="n"></span><span class="emo">${p.emoji ? esc(p.emoji) : `<img src="${esc(p.img || 'assets/logo.webp')}" alt="">`}</span><b>${esc(p.name)}</b><small style="--n:${rupiah(p.price).length}">${rupiah(p.price)}</small></button>`).join('') || '<p class="sb-muted">Belum ada barang. Tambahkan di menu Barang.</p>'}</div>
+    content.innerHTML = `<div class="sb-tiles3">${list.map((p, i) => `<button type="button" class="sb-tile" data-tile="${i}" ${(+p.stock || 0) <= 0 ? 'disabled' : ''}><span class="n"></span><span class="emo">${p.emoji ? esc(p.emoji) : productPhoto(p) + '</span>'}</span><b>${esc(p.name)}</b><small style="--n:${rupiah(p.price).length}">${rupiah(p.price)}</small></button>`).join('') || '<p class="sb-muted">Belum ada barang. Tambahkan di menu Barang.</p>'}</div>
       <p class="sb-muted sb-center" id="h-info"></p>
       <div class="sb-hbar"><div><small>Total</small><b id="h-total"></b></div><button type="button" class="soft-button" id="h-reset">Ulang</button><button type="button" class="gradient-button" id="h-pay">BAYAR</button>${bonLabel || activeBillId ? `<button type="button" class="soft-button" id="h-bon">${nekoIcon('receipt')} ${activeBillId ? 'Simpan ke bon' : 'Simpan jadi bon'}</button>` : ''}</div>`;
     const bon = document.getElementById('h-bon');
@@ -1142,7 +1142,8 @@
     const u = ui(), now = Date.now(), dayAgo = now - 24 * 3600000, maju = u.lastClose > now, tutupMaju = u.lastClose, sudah = new Set(u.sudahTutup || []);
     return { dayAgo, since: (maju ? sejakJamMaju(now) : u.lastClose) || dayAgo, lewat: t => sudah.has(t) || (maju && t > now && t <= tutupMaju) };
   }
-  function renderMalam() {
+  // wadah: kartu di halaman Tutup Kasir. Hitungan dan pencatatannya satu, hanya bungkusnya yang beda.
+  function renderMalam(wadah) {
     const u = ui(), { dayAgo, since, lewat } = rentangMalam(), sejak = since < dayAgo ? new Date(since).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
     const list = sales.filter(s => s.status !== 'Void' && (s.timestamp || 0) >= since && !lewat(s.timestamp));
     // Laci memakai hitungan yang sama dengan Tutup Shift. Uang keluar non-tunai mengurangi untung, tidak mengurangi laci.
@@ -1156,8 +1157,8 @@
     const owners = {};
     rows.forEach(r => (owners[r.c.owner] = owners[r.c.owner] || []).push(r));
     const setor = rows.reduce((a, r) => a + r.due, 0), dapur = flow.dapur;
-    content.innerHTML = `<div class="sb-night">
-      <div class="sb-hero"><small>${isOwner() ? 'Untung' : 'Terjual'} ${sejak ? 'sejak tutup terakhir' : 'malam ini'}</small><div class="sb-big">${rupiah(isOwner() ? untung : omzet)}</div><div class="sb-sub">Terjual ${rupiah(omzet)} · ${list.length} pembeli${sejak ? ' · sejak ' + sejak : range ? ' · ' + range : ''}${keluarTampil ? ' · uang keluar ' + rupiah(keluarTampil) : ''}</div></div>
+    (wadah || content).innerHTML = `<div class="${wadah ? 'stock-panel sb-laci' : 'sb-night'}">
+      ${wadah ? `<h3>Hitung uang laci</h3><p class="muted">${u.lastClose ? 'Dihitung sejak tutup terakhir' : 'Belum pernah tutup, jadi dihitung 24 jam terakhir'}, mulai ${new Date(since).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Bisa berbeda dengan ringkasan hari ini. Terjual ${rupiah(omzet)} dari ${list.length} pembeli.</p>` : `<div class="sb-hero"><small>${isOwner() ? 'Untung' : 'Terjual'} ${sejak ? 'sejak tutup terakhir' : 'malam ini'}</small><div class="sb-big">${rupiah(isOwner() ? untung : omzet)}</div><div class="sb-sub">Terjual ${rupiah(omzet)} · ${list.length} pembeli${sejak ? ' · sejak ' + sejak : range ? ' · ' + range : ''}${keluarTampil ? ' · uang keluar ' + rupiah(keluarTampil) : ''}</div></div>`}
       ${nekoBelumTutup()}
       ${rows.length ? `<div class="sb-card"><h4>${nekoIcon('gift')}Setor ke penitip</h4>${Object.entries(owners).map(([o, rs]) => `<div class="sb-line"><span>${esc(o)}<small>${rs.map(r => `${esc(r.c.product)} laku ${koma(r.sold)} dari ${koma(r.c.qty)}`).join(' · ')}</small></span><b>${rupiah(rs.reduce((a, r) => a + r.due, 0))}</b></div>`).join('')}
         <div class="sb-line total"><span>Total setoran</span><b>${rupiah(setor)}</b></div></div>
@@ -1181,7 +1182,7 @@
       // Jualan HP kasir bisa masuk selagi halaman ini terbuka: angkanya digambar ulang dulu, isian tetap.
       if (isi() !== isiAwal) {
         const isian = [awal.value, hit.value];
-        renderMalam();
+        renderMalam(wadah);
         ['m-awal', 'm-hitung'].forEach((id, i) => { const el = document.getElementById(id); el.value = isian[i]; el.dispatchEvent(new Event('input')); });
         notify('Ada catatan baru masuk. Periksa lagi hitungannya, lalu tutup.');
         return;
@@ -1533,7 +1534,7 @@
   function restoreForm() {
     openThemedModal('Pulihkan data', `<div class="themed-form">
       <p class="sb-muted">Pilih file cadangan NEKO POS (.json) yang dulu kamu simpan. Semua catatan di HP ini akan <b>diganti</b> isi cadangan. File jualan pegawai hanya ditambahkan, tidak mengganti.</p>
-      <label>File cadangan<input type="file" id="rs-file" accept=".json,application/json"></label>
+      <label>File cadangan<input type="file" id="rs-file" accept="application/*,text/*"></label>
       <button type="button" class="gradient-button" id="rs-go">Pulihkan</button>
       ${localStorage.getItem('neko-pos-lama') ? '<button type="button" class="sb-undo" id="rs-undo">Kembalikan catatan sebelum pemulihan terakhir</button>' : ''}</div>`);
     const back = document.getElementById('rs-undo');
@@ -2837,6 +2838,7 @@
   window.readMemberCSV = () => {
     const file = document.getElementById('member-csv').files[0];
     if (!file) { notify('Pilih file CSV terlebih dahulu.'); return; }
+    if (file.size > 2 * 1024 * 1024) { notify('File terlalu besar (maks. 2 MB).'); return; }
     const reader = new FileReader();
     reader.onload = () => {
       const rows = parseCSV(String(reader.result).replace(/^\uFEFF/, '')), head = (rows.shift() || []).map(h => String(h).toLowerCase().trim());
@@ -2862,7 +2864,7 @@
     openThemedModal('Import produk', `<div class="themed-form">
       <p class="sb-muted">Isi daftar barang di Excel atau Google Sheets dengan kolom <b>Nama, Harga Jual, ${lihatModal() ? 'Modal, ' : ''}Stok, Satuan, Kategori</b>, lalu simpan sebagai <b>CSV</b>. Barang yang namanya sudah ada akan diperbarui.</p>
       <button type="button" class="soft-button" id="im-tpl">${nekoIcon('download')} Unduh contoh file</button>
-      <label>File CSV<input type="file" id="im-file" accept=".csv,text/csv"></label>
+      <label>File CSV<input type="file" id="im-file" accept="application/*,text/*"></label>
       <div id="im-prev"></div></div>`);
     document.getElementById('im-tpl').onclick = () => {
       const a = document.createElement('a');
@@ -4490,6 +4492,85 @@
     // Semua yang ikut menentukan harga. Data member (nama & nomor pelanggan) sengaja tidak dikirim.
     retail: retailPricing, promos: readLS('neko-promo-rules', []), units: readLS('neko-unit-rules', {}), discounts: settingsData.discounts || [], ojolPct: ui().ojolPct ?? 20, barcodes: barcodeRegistry,
   });
+  // ----- Foto produk ke HP kasir lewat file. Disimpan terpisah: tidak ikut catatan toko, cadangan, atau sinkron. -----
+  const FOTO_KASIR = 'neko-foto-kasir', JENIS_FOTO = 'foto-produk';
+  // Hanya 5 huruf sidik nomor toko: cukup untuk mengenali toko lain, nomor HP-nya tidak bisa ditebak dari file.
+  const tandaToko = hp => nekoSha256Hex('foto-produk|' + normalizePhone(hp)).slice(0, 5);
+  let fotoRaw = null, fotoIsi = new Map();
+  const bacaFoto = () => {
+    const raw = localStorage.getItem(FOTO_KASIR) || '';
+    if (raw !== fotoRaw) { fotoRaw = raw; let d = {}; try { d = JSON.parse(raw); } catch (e) {} fotoIsi = new Map(paired() && d.toko === tandaToko(paired().phone) && Array.isArray(d.foto) ? d.foto : []); }
+    return fotoIsi;
+  };
+  window.nekoFotoKasir = nama => paired() ? bacaFoto().get(nama) : '';
+  // Bukan HP kasir toko itu lagi: semua fotonya dibuang. Nama yang sudah tidak ada dibuang juga, supaya barang baru bernama sama tidak memakai foto lama.
+  // shortcut: dua barang yang bertukar nama di antara dua sinkron tidak terbaca, sampai barang punya nomor tetap.
+  const rapikanFoto = () => {
+    if (!localStorage.getItem(FOTO_KASIR)) return;
+    fotoRaw = null;
+    const ada = new Set(products.map(p => p.name)), semua = [...bacaFoto()], sisa = semua.filter(([n]) => ada.has(n));
+    if (!sisa.length) localStorage.removeItem(FOTO_KASIR);
+    else if (sisa.length < semua.length) try { localStorage.setItem(FOTO_KASIR, JSON.stringify({ toko: tandaToko(paired().phone), foto: sisa })); } catch (e) { localStorage.removeItem(FOTO_KASIR); }
+  };
+  rapikanFoto();
+  const muatGambar = src => new Promise(ok => { const im = new Image(); im.onload = () => ok(im.width && im.height ? im : null); im.onerror = () => ok(null); im.src = src; });
+  async function buatFoto() {
+    const foto = [];
+    for (const p of products) {
+      const im = fotoBarang(p) && await muatGambar(p.img);
+      if (!im) continue;
+      const c = document.createElement('canvas'), k = Math.min(1, 160 / Math.max(im.width, im.height)), x = c.getContext('2d');
+      c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      foto.push([p.name, c.toDataURL('image/jpeg', 0.75)]);
+    }
+    return { app: 'NEKO POS', jenis: JENIS_FOTO, version: 1, toko: tandaToko(settingsData.account?.phone), foto };
+  }
+  async function kartuFoto() {
+    const info = document.getElementById('foto-info'), tombol = document.getElementById('foto-kirim'), isi = await buatFoto(), n = isi.foto.length;
+    info.textContent = n ? `Kirim foto produk ke HP kasir lewat WhatsApp. ${n} foto, sekitar ${Math.max(0.1, JSON.stringify(isi).length / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} MB. Di HP kasir: buka profil, lalu Pasang foto produk.` : 'Belum ada barang yang punya foto.';
+    tombol.disabled = !n;
+    tombol.onclick = async () => {
+      const nama = String(settingsData.profile.brand || 'toko').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'toko';
+      if (await unduhJson(`foto-produk-${nama}.json`, isi)) notify('File foto produk siap. Kirim ke HP kasir.');
+    };
+  }
+  window.nekoPasangFoto = () => {
+    const f = document.createElement('input');
+    // Android hanya menyaring jenisnya, dan file dari WhatsApp sering tercatat octet-stream.
+    f.type = 'file'; f.accept = 'application/*,text/*'; f.hidden = true; f.id = 'foto-file';
+    document.getElementById('foto-file')?.remove(); document.body.appendChild(f);
+    f.onchange = () => { const x = f.files[0]; f.remove(); if (x) pasangFoto(x); };
+    f.click();
+  };
+  async function pasangFoto(file) {
+    const tolak = m => notify(m + ' Tidak ada yang diubah.'), pr = paired();
+    if (!pr) return;
+    if (file.size > 10 * 1024 * 1024) return tolak('File terlalu besar untuk foto produk.');
+    let b = null;
+    try { b = JSON.parse(await file.text()); } catch (e) { return tolak('File ini rusak atau bukan file foto produk.'); }
+    if (b?.app !== 'NEKO POS' || b.jenis !== JENIS_FOTO) return tolak('Ini bukan file foto produk. Minta pemilik menekan Kirim foto produk di halaman HP Kasir.');
+    if (b.toko !== tandaToko(pr.phone)) return tolak('File foto ini milik toko lain.');
+    const bentuk = Array.isArray(b.foto) && b.foto.length && b.foto.every(x => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(x[1]));
+    if (!bentuk) return tolak('Isi file foto ini rusak.');
+    for (const x of b.foto) if (!await muatGambar(x[1])) return tolak('Ada foto yang rusak di file ini.');
+    if (paired() !== pr) return; // dikeluarkan atau pindah toko selagi memeriksa
+    const ada = new Set(products.map(p => p.name)), foto = b.foto.filter(x => ada.has(x[0]));
+    if (!foto.length) return tolak('Tidak ada foto yang cocok dengan barang di HP ini. Sambungkan internet dulu supaya daftar barang terbaru masuk.');
+    const semula = localStorage.getItem(FOTO_KASIR), UJI = 'neko-foto-uji';
+    try {
+      localStorage.setItem(FOTO_KASIR, JSON.stringify({ toko: b.toko, foto }));
+      localStorage.setItem(UJI, 'x'.repeat(300000)); // harus tetap ada ruang untuk jualan
+    } catch (e) {
+      localStorage.removeItem(UJI); localStorage.removeItem(FOTO_KASIR);
+      if (semula) try { localStorage.setItem(FOTO_KASIR, semula); } catch (x) {}
+      return tolak('Memori HP tidak cukup untuk foto produk. Jualan tetap bisa seperti biasa.');
+    }
+    localStorage.removeItem(UJI);
+    closeProfile();
+    if (['POS/Kasir', 'Produk'].includes(activeModule) && !document.getElementById('modal').classList.contains('open')) showWorkspace(activeModule);
+    notify(`${foto.length} foto produk terpasang.`);
+  }
   // Sisa kasbon yang berasal dari HP kasir, dikirim balik kalau berubah. Tanda "ks" = yang terakhir diterima server; seen = pembayaran kasir yang sudah diproses.
   // Kasbon milik pemilik sendiri tidak pernah ikut, dan nama pembeli tidak dikirim.
   const kbSkip = new Set(), ofKasir = s => s.device && (s.payment === 'Kasbon' || s.status === 'Void' || +s.returned > 0); // yang dibatalkan dan diretur ikut, supaya laci HP kasir sama
@@ -4750,9 +4831,11 @@
       <div class="stock-panel"><h3>Sambungkan HP kasir baru</h3>
         <form class="themed-form" id="pair-form"><label>Nama kasir<input name="name" required maxlength="30" placeholder="Contoh: Rina"></label><button class="gradient-button" type="submit">Buat kode sambung</button></form>
         <div id="pair-code"></div></div>
+      <div class="stock-panel"><h3>Foto produk</h3><p class="muted" id="foto-info">Menghitung foto…</p><button type="button" class="main-action" id="foto-kirim" disabled>Kirim foto produk</button></div>
       <div class="stock-panel"><h3>HP yang tersambung</h3>${devs.map(d => `<div class="detail-line"><span>${esc(d.name || 'Kasir')}<small>Tersambung ${Date.parse(d.created) ? new Date(d.created).toLocaleDateString('id-ID', { dateStyle: 'short' }) : '-'} · sinkron ${d.last_seen && Date.parse(d.last_seen) ? new Date(d.last_seen).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '-'}</small></span><button type="button" class="sb-chip del" data-unpair="${d.id}">Keluarkan</button></div>`).join('') || '<p class="sb-muted">Belum ada HP kasir.</p>'}
         <button type="button" class="sb-undo sb-netral" id="pair-refresh">${nekoIcon('download')} Ambil jualan dari HP kasir sekarang</button></div>
       <p class="sb-muted">HP kasir hanya bisa jualan dan melihat catatan. Jualannya masuk ke HP ini otomatis setiap beberapa menit saat ada internet.</p>`;
+    kartuFoto();
     document.getElementById('pair-form').onsubmit = async e => {
       e.preventDefault();
       if (blockWrite()) return;
@@ -4883,6 +4966,7 @@
     if (!c || !Array.isArray(c.products)) return true;
     let ok = true;
     products = c.products;
+    rapikanFoto();
     ['payments', 'categories', 'channels', 'tax', 'service'].forEach(k => { if (c[k] !== undefined) settingsData[k] = c[k]; });
     settingsData.payments = adaTunai(settingsData.payments); // pemilik versi lama bisa mengirim daftar tanpa Tunai
     if (c.features) { ui().features = c.features; pasangPengingat(); } // pemilik bisa mematikan pengingatnya
@@ -4955,7 +5039,7 @@
       if (code === 403 && res.blocked) { jawabAkun = 'toko'; if (!pr.blocked) { pr.blocked = true; baseSave300(); } syncLock(); return; }
       // 401 juga membuka: HP yang dikeluarkan atau tidak dikenal lagi harus bisa disambungkan ulang.
       if (pr.blocked && (code === 200 || code === 401)) { delete pr.blocked; baseSave300(); syncLock(); }
-      if (code === 401 && res.revoked) { pr.revoked = true; settingsData.plan = { plan: KELUAR, until: new Date(0).toISOString() }; baseSave300(); notify(`HP ini sudah dikeluarkan pemilik toko. ${belumTerkirim()}`.trim()); return; }
+      if (code === 401 && res.revoked) { pr.revoked = true; rapikanFoto(); settingsData.plan = { plan: KELUAR, until: new Date(0).toISOString() }; baseSave300(); notify(`HP ini sudah dikeluarkan pemilik toko. ${belumTerkirim()}`.trim()); return; }
       if (code === 401 && res.unknown && !lostTold) { lostTold = true; notify('Server belum mengenal HP ini. Jualan tetap tersimpan di sini. Minta pemilik membuat kode sambung baru.'); }
       if (code !== 200) return;
       if (res.resend) markUnsent();
@@ -5257,7 +5341,7 @@
       <p>${nekoArsip.meta.jumlah.toLocaleString('id-ID')} jualan lama tidak bisa dibuka di HP ini. Jualan baru tetap bisa dicatat, tetapi laporan belum lengkap. Cadangan online dihentikan dulu supaya isi server tidak tertimpa.</p>
       <button type="button" class="gradient-button" id="ar-lagi">Coba buka lagi</button>
       ${myToken() ? '<button type="button" class="soft-button" id="ar-server">Ambil dari server</button>' : ''}
-      <label>Atau pilih file cadangan<input type="file" id="ar-file" accept=".json,application/json"></label>
+      <label>Atau pilih file cadangan<input type="file" id="ar-file" accept="application/*,text/*"></label>
       <button type="button" class="soft-button" id="ar-tanpa">Lanjut tanpa jualan lama</button></div>`);
     const pasang = d => {
       if (!validBackupData(d)) { notify('Isinya bukan cadangan NEKO POS.'); return; }
@@ -5289,6 +5373,7 @@
       pasang(res.backup && res.backup.data);
     };
     document.getElementById('ar-file').onchange = async e => {
+      if (e.target.files[0]?.size > 40 * 1024 * 1024) { notify('File terlalu besar untuk cadangan NEKO POS (maks. 40 MB).'); return; }
       let b = null; try { b = JSON.parse(await e.target.files[0].text()); } catch (x) { /* bukan JSON */ }
       pasang(b && b.data);
     };
@@ -5408,6 +5493,11 @@
     operasional.apply(this, arguments);
     const f = hpKasir() && document.getElementById('restore-file');
     if (f) { f.previousElementSibling.textContent = PULIH_DI_PEMILIK; f.nextElementSibling.remove(); f.remove(); }
+    if (operationTab === 'Tutup Kasir & Ekspor') {
+      const wadah = document.createElement('div');
+      content.querySelector('.stock-panel').after(wadah);
+      renderMalam(wadah);
+    }
     if (!opsSendiri || activeModule !== 'Operasional') return;
     content.querySelector('.operation-menu-grid')?.remove();
     if (operationTab === 'Khusus Toko') [...content.querySelectorAll('.stock-panel')].slice(1).forEach(el => el.remove()); // resep selalu yang pertama
@@ -5432,7 +5522,7 @@
     const bar = content.querySelector('.cartbar');
     if (!bar) return;
     const count = jumlahItem();
-    const lines = cart.map((x, i) => `<div class="side-cart-line"><div><b>${esc(x.name)}</b><small>${rupiah(Math.round(x.price))}</small>${x.note ? `<small class="side-cart-note">${esc(x.note)}</small>` : ''}</div>
+    const lines = cart.map((x, i) => `<div class="side-cart-line"><div><b>${esc(x.name)}</b>${isiPaket(x.name)}<small>${rupiah(Math.round(x.price))}</small>${x.note ? `<small class="side-cart-note">${esc(x.note)}</small>` : ''}</div>
       <div class="side-cart-qty"><button type="button" data-side-qty="${i}" data-d="-1" aria-label="Kurangi">−</button><span>${jml(x.qty)}</span><button type="button" data-side-qty="${i}" data-d="1" aria-label="Tambah">+</button></div></div>`).join('');
     // Totalnya sama dengan yang dibayar: diskon, pajak, service, dan biaya lain ikut, dan ditulis kalau ada.
     const bon = openBills.find(b => b.id === activeBillId), diskon = checkoutDiscount(), tambahan = checkoutGrand() - checkoutTaxBase();
